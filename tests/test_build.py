@@ -551,7 +551,7 @@ def test_methods_are_the_expressions_they_print_as():
         "star": Unbeaten(ScoreComparisons(Score(6, power=1.5)), among=Highest(Tally(Score(6, power=1.5)), n=2)),
     }
     assert {name: METHODS[name] for name in expected} == expected
-    assert list(TESTED_METHODS)[:len(expected)] == list(expected)
+    assert set(expected) <= set(TESTED_METHODS)  # in the order of the web UI's groups (methods.GROUPS)
     fptp, irv, borda = METHODS["fptp"], METHODS["irv"], METHODS["borda"]
     assert repr(koth) == "Unbeaten(Margins(Pairwise()), against=Highest(Tally(Plurality())), order=Tally(Plurality()))"
     assert repr(Eliminate(Tally(BordaCount()), how="mean", until=2)) == 'Eliminate(Tally(BordaCount()), how="mean", until=2)'
@@ -877,3 +877,81 @@ def test_a_shared_method_elects_what_the_method_does():
             found = voters(method.needs, candidates, Model("beta", 0.2, "rms"), 12)
             for one, other in zip(shared(method).evaluate(found), method.evaluate(found)):
                 np.testing.assert_array_equal(one, other)
+
+
+def test_a_low_trim_is_the_mean_of_the_voters_who_give_the_most():
+    from yeelab.build.blocks import _trimmed
+
+    grades = np.random.default_rng(0).random((40, 4, 6))
+    grades /= grades.sum(axis=-1, keepdims=True)
+    for a in (0.1, 0.3, 0.6):
+        kept = np.clip(np.cumsum(grades, axis=-1) - a, 0, 1 - a)  # of the voters kept, those at most each score
+        share = np.diff(np.concatenate([np.zeros((40, 4, 1)), kept], axis=-1), axis=-1)
+        mean = (share * np.arange(6)).sum(axis=-1) / (1 - a) / 5
+        np.testing.assert_allclose(_trimmed(grades, 100 * a, None, tie_break=0, low=True), mean - 1)
+    tally = Tally(Score(6), trim=30, side="low")
+    assert eval(repr(tally)) == tally and repr(tally) == 'Tally(Score(6), trim=30, side="low")'
+    Tally(Score(6), trim=80, side="low")  # beyond 50: only one end goes
+    with pytest.raises(ValueError):
+        Tally(Score(6), trim=80)
+    with pytest.raises(ValueError):
+        Tally(Score(6), trim=10, side="high")
+
+
+def test_a_quantile_orders_by_the_grade_at_it():
+    grades = np.random.default_rng(1).random((60, 4, 6))
+    grades /= grades.sum(axis=-1, keepdims=True)
+    np.testing.assert_array_equal(majority_totals(grades), majority_totals(grades, None, 0.5))
+    for q in (0.3, 0.4, 0.6, 0.8):
+        grade = (np.cumsum(grades, axis=-1) < q).sum(axis=-1)  # the smallest score at least q give at most
+        order = np.argsort(-majority_totals(grades, None, q), axis=-1)
+        assert (np.diff(np.take_along_axis(grade, order, axis=-1), axis=-1) <= 0).all()
+    tally = Tally(Score(6), statistic="median", quantile=0.4)
+    assert eval(repr(tally)) == tally
+    with pytest.raises(ValueError):
+        Tally(Score(6), quantile=0.4)  # of the mean
+    with pytest.raises(ValueError):
+        Tally(Score(6), statistic="median", quantile=1.0)
+
+
+def test_bucklin_adds_places_until_a_majority():
+    from itertools import permutations
+
+    from yeelab.build import Bucklin
+    from yeelab.build.voters import Voters
+
+    rankings = np.array(list(permutations(range(4))))
+    probs = np.random.default_rng(2).random((200, len(rankings))) ** 3
+    probs /= probs.sum(axis=-1, keepdims=True)
+    winner, margin = Bucklin().evaluate(Voters(rankings=rankings, probs=probs))
+    for i, row in enumerate(probs):
+        votes = np.zeros(4)
+        for place in range(3):
+            np.add.at(votes, rankings[:, place], row)
+            if votes.max() > 0.5:
+                break
+        assert winner[i] == votes.argmax()
+    assert (margin > 0).all()
+    majority = np.zeros((1, len(rankings)))
+    majority[0, 0], majority[0, 23] = 0.6, 0.4  # 60 % rank 0 first: the first round decides
+    assert Bucklin().evaluate(Voters(rankings=rankings, probs=majority))[0][0] == 0
+    np.testing.assert_allclose(Bucklin().evaluate(Voters(rankings=rankings, probs=majority))[1], 0.1)
+
+
+def test_dominance_is_the_narrowest_win_of_the_condorcet_winner():
+    from yeelab.build import Dominance
+    from yeelab.build.methods import METHODS, RESISTANT
+    from yeelab.margin.regions import voters
+    from yeelab.margin.shares import Model
+
+    candidates = [[0.6, 0.35], [0.25, 0.4], [0.35, 0.3], [0.5, 0.5], [0.3, 0.7]]
+    found = voters(METHODS["resistant"].needs, candidates, Model("beta", 0.2, "rms"), 24)
+    dominance = Dominance(Margins(Pairwise())).evaluate(found)
+    condorcet = METHODS["condorcet"].evaluate(found)[0]
+    assert ((dominance > 0) == (condorcet != CYCLE)).all() and dominance.max() <= 1
+    winner, margin = METHODS["resistant"].evaluate(found)
+    wide = dominance > RESISTANT
+    assert wide.any() and not wide.all()
+    np.testing.assert_array_equal(winner[wide], condorcet[wide])
+    np.testing.assert_array_equal(winner[~wide], METHODS["irv"].evaluate(found)[0][~wide])
+    assert (margin <= np.abs(dominance - RESISTANT) + 1e-15).all()

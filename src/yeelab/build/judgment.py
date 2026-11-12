@@ -52,6 +52,16 @@ rounding lower, so that Highest gives the candidate ahead.
 The shares at most k are summed from the bottom and those above k from the top, and t is
 compared through the smaller of the two, so that the few voters of a tail stay exact, as
 in the part not given of the mean (blocks.Score).
+
+Another quantile q than the median (Tally(ballot, statistic="median", quantile=q)) is the
+same judgment of the grade q of the way up the voters of a candidate: the smallest k with
+at least q of them giving at most k. Above 1/2 it asks less agreement for a high grade (at
+0.6 the grade 40 % give at least), below 1/2 more. The tie-break takes the voters out from
+that grade to both sides in proportion, t q of them below it and t (1 - q) above, so the
+rest keep it as their quantile q: the lower grade drops to k at t = 1 - F / q where fewer
+than q give at most k, and elsewhere the upper grade rises above k at t = 1 - S / (1 - q).
+Everything else is as for the median, with F / (2 q) and S / (2 (1 - q)) in the place of
+the smaller share.
 """
 
 import numpy as np
@@ -63,11 +73,16 @@ CHUNK = 1024  # points per task of the compiled loop (threads.py)
 
 
 @njit(cache=True, nogil=True, error_model="numpy")
-def _sides(grades, lower, minority, half):
+def _sides(grades, lower, minority, half, quantile):
     """The thresholds of the shares grades (C, L) of each score: lower[c, k] where more of
     c's voters give it more than k than at most k, minority[c, k] the smaller of the two
     shares and half[c, k] = (more - at most) / 2, both as parts of c's own total. The
-    shares at most k are summed from the bottom and the others from the top."""
+    shares at most k are summed from the bottom and the others from the top.
+
+    For a `quantile` q other than 1/2 (the module's last paragraph), lower[c, k] is where
+    fewer than q of c's voters give at most k, and minority[c, k] the share on the side of
+    the quantile grade that is left of them as a part of the whole side, halved: F / (2 q)
+    below it, S / (2 (1 - q)) above, which at q = 1/2 are the smaller share itself."""
     n, levels = grades.shape
     for c in range(n):
         total = 0.0
@@ -81,14 +96,19 @@ def _sides(grades, lower, minority, half):
         for k in range(levels - 2, -1, -1):
             above += grades[c, k + 1]
             at_most = half[c, k]
-            lower[c, k] = above > at_most  # an even split is the upper end: the lower median
-            minority[c, k] = (at_most if above > at_most else above) / total
+            if quantile == 0.5:
+                lower[c, k] = above > at_most  # an even split is the upper end: the lower median
+                minority[c, k] = (at_most if above > at_most else above) / total
+            else:
+                lower[c, k] = at_most < quantile * total  # exactly q at most k: the lower quantile is k
+                minority[c, k] = (at_most / (2 * quantile * total) if lower[c, k]
+                                  else above / (2 * (1 - quantile) * total))
             half[c, k] = (above - at_most) / (2 * total)
 
 
 @njit(cache=True, nogil=True, error_model="numpy")
-def _judge(grades, alive, out):
-    """majority_totals for grades (P, C, L) and alive (P, C) into out (P, C).
+def _judge(grades, alive, out, quantile):
+    """majority_totals for grades (P, C, L) and alive (P, C) into out (P, C), at `quantile`.
 
     For each pair of remaining candidates a and b and each threshold k: close[k], where
     the two start to differ, as 1/2 - t/2 (the larger minority share; 1/2 where their
@@ -106,7 +126,7 @@ def _judge(grades, alive, out):
     verdict, gap = np.zeros((n, n), dtype=np.int64), np.zeros((n, n))
     order = np.empty(n, dtype=np.int64)
     for p in range(points):
-        _sides(grades[p], lower, minority, half)
+        _sides(grades[p], lower, minority, half, quantile)
         for a in range(n):
             for b in range(a + 1, n):
                 if not (alive[p, a] and alive[p, b]):
@@ -176,13 +196,17 @@ def _judge(grades, alive, out):
             out[p, order[place]] = total
 
 
-def majority_totals(grades, alive=None) -> np.ndarray:
+def majority_totals(grades, alive=None, quantile: float = 0.5) -> np.ndarray:
     """The totals of Tally(ballot, statistic="median") at every point, (..., C), for the
     shares grades (..., C, levels) of each score (Voters.graded), among the candidates
     marked in alive (..., C), all for None. The remaining candidates are in the order of
     the majority judgment: the first 0, each next one lower by the gap of its place. The
     others get -C, below all of them, as a score ballot is not marked again among the
-    remaining candidates of an elimination. Chunks of the points run in parallel threads."""
+    remaining candidates of an elimination. With a `quantile` q other than 1/2, the order is
+    by the grade at that quantile instead of the median (the module's last paragraph).
+    Chunks of the points run in parallel threads."""
+    if not 0 < quantile < 1:
+        raise ValueError(f"the quantile must be between 0 and 1, got {quantile!r}")
     grades = np.ascontiguousarray(grades, dtype=np.float64)
     if grades.ndim < 2 or grades.shape[-1] < 2:
         raise ValueError(f"the shares of every score must be (..., C, levels) with at least 2 levels, "
@@ -196,7 +220,7 @@ def majority_totals(grades, alive=None) -> np.ndarray:
     else:
         marked = np.ascontiguousarray(np.broadcast_to(alive, grades.shape[:-1]), dtype=bool).reshape(flat.shape[:2])
     out = np.empty(flat.shape[:2])
-    threads.in_chunks(lambda a, b: _judge(flat[a:b], marked[a:b], out[a:b]), len(flat), CHUNK)
+    threads.in_chunks(lambda a, b: _judge(flat[a:b], marked[a:b], out[a:b], float(quantile)), len(flat), CHUNK)
     return out.reshape(grades.shape[:-1])
 
 

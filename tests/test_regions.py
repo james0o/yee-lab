@@ -768,7 +768,8 @@ def test_api_builds_the_trimmed_mean_from_the_trim_slider():
         request = {"candidates": CANDIDATES.tolist(), "method": "trimmed", "grid": 64, "trim": bad}
         assert client.post("/api/regions", json=request).status_code == 422
     config = client.get("/api/config").json()
-    assert config["trims"] == ["trimmed", "coarse_3", "coarse_2"] and config["trim"] == 25
+    assert {"trimmed", "trimmed_low", "coarse_3", "coarse_2"} <= set(config["trims"]) and config["trim"] == 25
+    assert config["draws"] == ["trimmed", "coarse_3", "coarse_2"]  # not the mean trimmed at one end
     assert (config["max_trim"], config["trim_step"]) == (50, 1)
     assert "trimmed" in config["scores"] and "trimmed" in config["score_levels"]
     assert not any("trimmed" in config["unsupported"][name] for name in ("bullet", "burial", "compromise"))
@@ -827,3 +828,13 @@ def test_the_compiled_agreement_is_that_of_the_arrays():
         found = voronoi_agreement(candidates, points, winner, 0.2, cycles)
         for area in expected:
             assert found[area] == pytest.approx(expected[area], rel=1e-10)
+
+
+def test_api_lists_every_method_once_in_its_group():
+    from yeelab.build.methods import GROUPS, SKETCHES
+
+    config = TestClient(app).get("/api/config").json()
+    listed = [option["name"] for group in config["groups"] for option in group["methods"]]
+    assert listed == list(MARGINS) and len(set(listed)) == len(listed)
+    assert [group["label"] for group in config["groups"]] == list(GROUPS)
+    assert GROUPS["Found by search"] == FOUND and GROUPS["Sketches (built by hand)"] == SKETCHES

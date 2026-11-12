@@ -15,11 +15,13 @@ Every block has one type of output:
                      D21(max_positive=..., max_negative=..., ordinal=True),
                      Mix(first, second, share=...)
     CandidateTotals  Tally(ballot), Weakest(diffs),     a total of each candidate at a point
-                     Tally(ballot, statistic="median"), Tally(ballot, trim=...)
+                     Tally(ballot, statistic="median"), Tally(ballot, trim=...),
+                     Tally(ballot, trim=..., side="low"),
+                     Tally(ballot, statistic="median", quantile=...)
     PairShares       Pairwise()                         share of the voters ranking c above e
     PairDiffs        Margins(shares),                   how strongly c beats e (antisymmetric)
                      StrongestPaths(diffs), ScoreComparisons(Score(...))
-    Winner           Highest(totals, n=...),            the candidates chosen and the
+    Winner           Highest(totals, n=...), Bucklin(), the candidates chosen and the
                      Highest(totals, among=winner),     margin at every point;
                      Eliminate(totals, how=..., until=...),  a method chooses one, its
                      DescendingCoalitions(),
@@ -27,7 +29,8 @@ Every block has one type of output:
                      Unbeaten(diffs, against=winner, order=totals),
                      Smith(diffs, majority=...),
                      Conditional(condition, when_true, when_false), Undecided(), first | second
-    Measure          Top(totals), Lead(totals)          a number from 0 to 1 at every point
+    Measure          Top(totals), Lead(totals),         a number from 0 to 1 at every point
+                     Dominance(diffs)
     Condition        winner == winner, winner != winner,  true or false at every point,
                      measure > t, measure < t,          for Conditional
                      condition & condition, condition | condition,
@@ -156,6 +159,7 @@ from yeelab.voting import CYCLE, descending_coalitions, draw, irv_rounds, remain
 Result = tuple[np.ndarray, np.ndarray]  # (winner, margin) or (chosen, margin) at every point
 HOW = ("min", "mean", "all")  # what Eliminate drops each round
 STATISTICS = ("mean", "median")  # what Tally takes of the points the voters give
+SIDES = ("both", "low")  # the ends of the voters a trim takes off
 # the weight of the mean in a trimmed mean, its tie-break: two candidates with the same
 # median and no threshold inside the trim tie exactly, over whole areas, without it
 TRIM_TIE_BREAK = 1e-3
@@ -188,7 +192,7 @@ def _top_two(totals: np.ndarray) -> Result:
 
 
 def _trimmed(grades: np.ndarray, trim: float, alive: np.ndarray | None,
-             tie_break: float = TRIM_TIE_BREAK) -> np.ndarray:
+             tie_break: float = TRIM_TIE_BREAK, low: bool = False) -> np.ndarray:
     """The trimmed means of the shares grades (..., C, levels) of each score, (..., C),
     as Score.tally: the mean part of the top score minus 1, -1 for the candidates not
     marked in alive. With a = trim / 100 and F(k) the part of c's voters giving at most
@@ -202,10 +206,18 @@ def _trimmed(grades: np.ndarray, trim: float, alive: np.ndarray | None,
     so TRIM_TIE_BREAK of the total is the mean, 1 - sum_k F(k) / (levels - 1), and a tie
     goes by it. F is summed from the bottom, so that the few voters of the lower tail stay
     exact, and the lead of the few who do not give the top score is kept. With tie_break
-    0 the totals are the trimmed means alone, and those ties exact (Drawn)."""
+    0 the totals are the trimmed means alone, and those ties exact (Drawn).
+
+    With `low` the voters are taken off the lower end only (Tally(..., side="low")): the
+    mean of the 1 - a of the voters who give the candidate the most,
+
+        1 - sum_k clip(F(k) - a, 0, 1 - a) / ((1 - a) (levels - 1))."""
     a = trim / 100
     at_most = _at_most(grades)
-    trimmed = np.clip(at_most - a, 0.0, 1 - 2 * a) / (1 - 2 * a)
+    if low:  # only the lowest a of the voters go: the mean of the 1 - a above them
+        trimmed = np.clip(at_most - a, 0.0, 1 - a) / (1 - a)
+    else:
+        trimmed = np.clip(at_most - a, 0.0, 1 - 2 * a) / (1 - 2 * a)
     if tie_break:
         trimmed = (1 - tie_break) * trimmed + tie_break * at_most
     missing = trimmed.sum(axis=-1) / (grades.shape[-1] - 1)
@@ -954,22 +966,44 @@ class Tally(CandidateTotals):
     median score, and more and more candidates with the same median would tie exactly:
     TRIM_TIE_BREAK of the total is the mean, which decides those ties (majority
     judgment's tie-break is statistic="median"). The totals stay those of the mean, -1 to
-    0, and continuous in the shares, so Top, Lead and Eliminate(how="mean") take them."""
+    0, and continuous in the shares, so Top, Lead and Eliminate(how="mean") take them.
+
+    With side="low" the trim takes the voters off the lower end only, t from 0 up to 100:
+    the mean score of the 100 - t percent of a candidate's voters who give it the most.
+    The lowest scores of a candidate are where burying voters put theirs, so up to t
+    percent of them change nothing.
+
+    With statistic="median", quantile=q orders the candidates by the grade at the
+    quantile q of their voters instead of the median, 0.5 (judgment.py): the smallest
+    score that at least q of them give at most, with the same tie-break around it."""
 
     ballot: Ballot
     statistic: Literal["mean", "median"] = field(default="mean", kw_only=True)
     trim: float = field(default=0, kw_only=True)
+    side: Literal["both", "low"] = field(default="both", kw_only=True)
+    quantile: float = field(default=0.5, kw_only=True)
 
     def __post_init__(self):
         _expect(self, self.ballot, Ballot, "a Ballot")
         if not isinstance(self.statistic, str) or self.statistic not in STATISTICS:
             raise ValueError(f'Tally statistic must be "mean" or "median", got {self.statistic!r}')
+        if not isinstance(self.side, str) or self.side not in SIDES:
+            raise ValueError(f'Tally side must be "both" or "low", got {self.side!r}')
         trim = self.trim
-        if isinstance(trim, bool) or not isinstance(trim, int | float) or not 0 <= trim < 50:
+        if self.side == "low":
+            if isinstance(trim, bool) or not isinstance(trim, int | float) or not 0 <= trim < 100:
+                raise ValueError(f'Tally trim with side="low" must be a number from 0 up to 100 (not included), '
+                                 f"got {trim!r}")
+        elif isinstance(trim, bool) or not isinstance(trim, int | float) or not 0 <= trim < 50:
             raise ValueError(f"Tally trim must be a number from 0 up to 50 (not included), got {trim!r}; "
                              f'50, the median, is statistic="median"')
         if trim and self.statistic != "mean":
             raise ValueError(f'Tally trims only the mean, not statistic="{self.statistic}"')
+        q = self.quantile
+        if isinstance(q, bool) or not isinstance(q, int | float) or not 0 < q < 1:
+            raise ValueError(f"Tally quantile must be a number between 0 and 1, got {q!r}")
+        if q != 0.5 and self.statistic != "median":
+            raise ValueError('Tally takes a quantile only with statistic="median", whose quantile 0.5 is the median')
         if self.graded:
             _ = self.ballot.needs_graded  # a ballot without scores, or with two scales, fails here
 
@@ -989,15 +1023,17 @@ class Tally(CandidateTotals):
     def evaluate(self, voters: Voters, alive: np.ndarray | None = None) -> np.ndarray:
         """CandidateTotals (..., C) among the candidates marked in alive (..., C), all for None."""
         if self.statistic == "median":
-            return majority_totals(self.ballot.grades(voters), alive)
+            return majority_totals(self.ballot.grades(voters), alive, self.quantile)
         if self.trim:
-            return _trimmed(self.ballot.grades(voters), self.trim, alive)
+            return _trimmed(self.ballot.grades(voters), self.trim, alive, low=self.side == "low")
         return self.ballot.tally(voters, alive)
 
     def __repr__(self):
         statistic = f', statistic="{self.statistic}"' if self.statistic != "mean" else ""
         trim = f", trim={self.trim!r}" if self.trim else ""
-        return f"Tally({self.ballot!r}{statistic}{trim})"
+        side = f', side="{self.side}"' if self.side != "both" else ""
+        quantile = f", quantile={self.quantile!r}" if self.quantile != 0.5 else ""
+        return f"Tally({self.ballot!r}{statistic}{trim}{side}{quantile})"
 
 
 @dataclass(frozen=True)
@@ -1096,6 +1132,37 @@ class Lead(_Normalised):
     def evaluate(self, voters: Voters) -> np.ndarray:
         totals = self.totals.evaluate(voters)
         return _top_two(totals)[1] / self._range(totals)[1]
+
+@dataclass(frozen=True)
+class Dominance(Measure):
+    """How decisively some candidate beats every other one: the largest, over the
+    candidates, of their weakest diff, max_c min_{e != c} s[c, e], and 0 where no one beats
+    everyone. On Margins it is the Condorcet winner's narrowest head-to-head margin as a
+    share of the voters, 0.1 for 55 % against 45 %:
+
+        Conditional(Dominance(Margins(Pairwise())) > 0.1, condorcet, irv)
+
+    elects the Condorcet winner only where it wins every duel by more than that, and IRV
+    elsewhere. Burying voters move a duel by at most the share of them who do, so a
+    Condorcet winner that far ahead is still one when they have voted; a narrow one is where
+    burial pays, and there the method does not ask the duels. The diffs are antisymmetric
+    and at most 1, so the measure is from 0 to 1 and continuous in the shares."""
+
+    diffs: PairDiffs
+
+    def __post_init__(self):
+        _expect(self, self.diffs, PairDiffs, "PairDiffs")
+
+    @property
+    def needs(self) -> frozenset[Share]:
+        return self.diffs.needs
+
+    def evaluate(self, voters: Voters) -> np.ndarray:
+        weakest = _off_diagonal(self.diffs.evaluate(voters), np.inf).min(axis=-1)
+        return np.clip(weakest.max(axis=-1), 0.0, 1.0)
+
+    def __repr__(self):
+        return f"Dominance({self.diffs!r})"
 
 # ---------------------------------------------------------------- Winner
 
@@ -1712,6 +1779,8 @@ class Drawn(Winner):
         _expect(self, self.totals, Tally, "a Tally with a trim")
         if self.totals.statistic != "mean":
             raise ValueError(f"Drawn takes a trimmed mean, not the median: {self.totals!r}")
+        if self.totals.side != "both":
+            raise ValueError(f"Drawn takes a mean trimmed at both ends: {self.totals!r}")
         _ = self.totals.ballot.needs_graded  # a ballot without scores fails here
 
     @property
@@ -1769,6 +1838,49 @@ class DescendingCoalitions(Winner):
 
     def evaluate(self, voters: Voters) -> Result:
         return descending_coalitions(voters.rankings, voters.probs, voters.bullet)
+
+
+@dataclass(frozen=True, eq=False)
+class Bucklin(Winner):
+    """Bucklin voting: the first choices are counted, and if no candidate has more than
+    half of the voters, the second choices are added, then the third, until someone has;
+    the candidate with the most votes in that round wins. With complete rankings the
+    round before the last always has a majority for someone.
+
+    A bullet ballot (Voters.bullet) ranks its first choice first and all others equal
+    below it, so it counts for its first choice in every round and for no one else; if
+    that leaves no majority in any round, the last round decides.
+
+    The winner changes where another candidate takes the lead of the deciding round, or
+    where the round does: where its leader falls to half of the voters, or the leader of
+    the round before reaches half. The margin is the smallest of the three gaps."""
+
+    needs = frozenset({PROFILE})
+
+    def evaluate(self, voters: Voters) -> Result:
+        rankings, probs = np.asarray(voters.rankings), voters.probs
+        n = rankings.shape[1]
+        points = probs.reshape(-1, probs.shape[-1])
+        counted = np.zeros((len(points), n)) if voters.bullet is None else np.array(voters.bullet).reshape(-1, n)
+        places = np.eye(n, dtype=probs.dtype)
+        rounds = max(n - 1, 1)
+        totals = np.empty((rounds, len(points), n))
+        for k in range(rounds):  # the votes of round k + 1: those of the first k + 1 places
+            counted = counted + points @ places[rankings[:, k]]
+            totals[k] = counted
+        top = totals.max(axis=-1)  # (rounds, P)
+        decided = top > 0.5
+        deciding = np.where(decided.any(axis=0), decided.argmax(axis=0), rounds - 1)
+        at = np.arange(len(points))
+        winner, lead = _top_two(totals[deciding, at])
+        leader = top[deciding, at]
+        gap = np.where(decided[deciding, at], leader - 0.5, np.inf)  # an undecided last round stays the last
+        before = np.where(deciding > 0, 0.5 - top[np.maximum(deciding - 1, 0), at], np.inf)
+        margin = np.minimum(lead, np.minimum(gap, before))
+        return winner.reshape(voters.shape), margin.reshape(voters.shape)
+
+    def __repr__(self):
+        return "Bucklin()"
 
 
 @dataclass(frozen=True, eq=False)

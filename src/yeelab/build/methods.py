@@ -4,10 +4,12 @@ lists them (margin/regions.py MARGINS)."""
 from yeelab.build.blocks import (
     AntiPlurality,
     BordaCount,
+    Bucklin,
     Coarse,
     CoarseTrim,
     D21,
     DescendingCoalitions,
+    Dominance,
     Conditional,
     Eliminate,
     Highest,
@@ -55,6 +57,20 @@ mj = Highest(Tally(score_ballot, statistic="median"))
 # them are taken off each end, between score (0) and majority judgment (50)
 TRIM = 25  # the web UI's default
 trimmed = Highest(Tally(score_ballot, trim=TRIM))
+# the mean score of the voters left when the TRIM % who give a candidate the least are taken
+# off: the lowest scores are where burying voters put theirs
+trimmed_low = Highest(Tally(score_ballot, trim=TRIM, side="low"))
+# majority judgment at another quantile than the median: the grade 60 % of a candidate's
+# voters give at least (0.4), and the one 40 % give at least (0.6)
+quantile_40 = Highest(Tally(score_ballot, statistic="median", quantile=0.4))
+quantile_60 = Highest(Tally(score_ballot, statistic="median", quantile=0.6))
+# Bucklin: first choices, then second ones added, ... until someone has a majority
+bucklin = Bucklin()
+# the Condorcet winner where it wins every duel by more than RESISTANT of the voters (55 %
+# against 45 %), which burying voters do not easily undo; elsewhere instant runoff, which
+# burial cannot change
+RESISTANT = 0.1
+resistant = Conditional(Dominance(M) > RESISTANT, condorcet, irv)
 # STAR: the two highest mean scores, head to head on the scores of each ballot (equal
 # scores abstain by default); a tie is a draw
 star = Unbeaten(ScoreComparisons(score_ballot), among=Highest(Tally(score_ballot), n=2))
@@ -256,41 +272,18 @@ con_fptp = Conditional(
      ),
 )
 
-METHODS: dict[str, Winner] = {
-    "fptp": fptp,
-    "two_round": two_round,
-    'three_round': three_round,
-    "irv": irv,
-    "dac": dac,
-    "borda": borda,
-    "baldwin": baldwin,
-    "nanson": nanson,
-    "schulze": schulze,
-    "condorcet": condorcet,
-    "minimax": minimax,
-    "black": black,
-    "koth": koth,
-    "score": score,
-    "star": star,
-    "star_two_round": star_two_round,
-    "system321": system321,
-    "mj": mj,
-    "trimmed": trimmed,
-    "coarse_3": coarse_3,
-    "coarse_2": coarse_2,
-    "d21": d21,
-    "d20": d20,
-    "smj_two": smj_two,
-    "new": new,
-    "adhoc": adhoc,
-    'exp': exp,
-    "con_fptp": con_fptp,
-    "search_1": search_1,
-    "search_2": search_2,
-    "search_3": search_3,
-    "search_4": search_4,
-    "search_5": search_5,
-    "search_6": search_6,
-    "search_7": search_7,
-    "search_8": search_8,
+# The methods by name, in the groups and the order the web UI lists them: the known methods
+# by their family, then the ones put together by hand here (SKETCHES), then those the
+# search found (FOUND).
+SKETCHES = ("star_two_round", "smj_two", "new", "adhoc", "exp", "con_fptp")
+GROUPS: dict[str, tuple[str, ...]] = {
+    "First choices and runoffs": ("fptp", "two_round", "three_round", "irv", "dac", "bucklin"),
+    "Borda": ("borda", "baldwin", "nanson"),
+    "Condorcet": ("condorcet", "schulze", "minimax", "black", "koth", "resistant"),
+    "Score": ("score", "star", "system321", "d21", "d20"),
+    "Median and trimmed scores": ("mj", "quantile_40", "quantile_60", "trimmed", "trimmed_low", "coarse_3",
+                                  "coarse_2"),
+    "Sketches (built by hand)": SKETCHES,
+    "Found by search": FOUND,
 }
+METHODS: dict[str, Winner] = {name: globals()[name] for names in GROUPS.values() for name in names}

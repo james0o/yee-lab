@@ -929,6 +929,46 @@ rival $U$, since the sets it begins are nested and $T$ and $U$ are not. So a cha
 shares by $delta = sum_r abs(Delta P(r))$ in all moves every gap by at most $delta$, and
 the winner stays while $delta < mu$.
 
+== Bucklin (`bucklin`) <sec-bucklin>
+
+The first choices are counted; if no candidate has more than half of the voters, the
+second choices are added, then the third, until someone has, and the candidate with the
+most votes in that round wins. With $A_k (c)$ the share of the voters who rank $c$ among
+their first $k$ candidates, a sum of the shares of the rankings (@sec-needs), the deciding
+round is the first $k$ with $max_c A_k (c) > 1 slash 2$ and the winner
+$op("argmax")_c A_k (c)$. The $A_(C - 1) (c)$ add up to $C - 1$, so with complete rankings
+the round $C - 1$ always has a majority. A bullet ballot (@sec-bullet) counts for its
+first choice in every round and for no one else; if that leaves no round with a majority,
+the last one decides.
+
+The winner changes where another candidate takes the lead of the deciding round, or where
+the round changes, so the margin (@sec-zero-sets) is the smallest of three gaps: the lead
+of the winner in round $k$, $max_c A_k (c) - 1 slash 2$, and
+$1 slash 2 - max_c A_(k - 1) (c)$. Like IRV's it can vanish where the round changes and
+the winner does not. The block is `Bucklin()`.
+
+== Resistant Condorcet (`resistant`) <sec-resistant>
+
+For pairwise margins $s(c, e) = d(c, e) - d(e, c)$ the measure
+
+$ op("Dominance") = max(0, max_c min_(e != c) s(c, e)) $
+
+is the narrowest head-to-head margin of the Condorcet winner, and 0 where there is none
+(`Dominance(diffs)`, a measure from 0 to 1 like `Top` and `Lead`, for any diffs). The
+method
+
+```python
+Conditional(Dominance(Margins(Pairwise())) > 0.1, condorcet, irv)
+```
+
+elects the Condorcet winner where it wins every duel by more than 10 % of the voters, 55 %
+against 45 %, and the IRV winner elsewhere. The reason is burial (@sec-burial): a share
+$q$ of burying voters moves a margin by at most $2 q$ times the share of the voters who
+have the buried frontrunner between the other one and a third candidate, so a Condorcet
+winner well ahead stays one, and a narrow one is where burying pays. There the method does
+not ask the duels: IRV reads only the first choices among the remaining candidates, which
+burying does not change. The condition's margin is $abs(op("Dominance") - 0.1)$.
+
 == Score voting (`score`) <sec-score>
 
 Score voting is only in the web UI as well, built from blocks as
@@ -1590,6 +1630,19 @@ of every rectangle at each score of the two that each strategy moves, from the b
 table by order. With burial and compromise the update takes about 0.4 to 0.9 s at
 $G = 160$ for 5 candidates, against 0.07 to 0.2 s for Score.
 
+*Another quantile* (`Tally(ballot, statistic="median", quantile=q)`; `quantile_40`,
+`quantile_60`). The grade of a candidate can be read at another point of its voters than
+the middle: with $F(k)$ the share of them who give it at most $k$, the smallest $k$ with
+$F(k) >= q$. At $q = 0.6$ it is the highest score that at least 40 % give it or more, and
+the lowest 60 % of its scores, where burying voters put theirs, do not lower it; at
+$q = 0.4$ it takes 60 % to give the score or more. The tie-break is the same, with the
+voters taken out to both sides of that grade in proportion, $t q$ of them below it and
+$t (1 - q)$ above, so that it stays the quantile $q$ of the rest: the lower grade drops to
+$k$ at $t = 1 - F(k) slash q$ where $F(k) < q$, and elsewhere the upper grade rises above
+$k$ at $t = 1 - S(k) slash (1 - q)$, with $S = 1 - F$. The order and its gaps are then
+those above with $F slash (2 q)$ and $S slash (2 (1 - q))$ in the place of the smaller of
+the two shares, which they are at $q = 1 slash 2$.
+
 == Trimmed mean (`Tally(ballot, trim=t)`) <sec-trimmed>
 
 Between the mean of Score and the median of majority judgment lies the trimmed mean: of
@@ -1661,6 +1714,19 @@ not counted, so the voters moved there only push the others up the order: the to
 drops by the scores of the voters who pass the quantile $a$ into the trimmed tail, not
 by those of the strategic voters themselves, by less the more the trim. The same holds
 for compromise at the upper end.
+
+*One end only* (`Tally(ballot, trim=t, side="low")`; `trimmed_low`). Burying is the
+strategy that pays in Score, and it only adds voters at the lowest score. With
+`side="low"` the share $a$ is taken off the lower end alone, for $0 <= t < 100$, and the
+total is the mean score of the $1 - a$ of the voters who give the candidate the most:
+
+$ 1 - 1 / ((1 - a) (L - 1)) sum_(k = 0)^(L - 2) min(max(F(k) - a, 0), 1 - a) , $
+
+with $L$ scores and $F(k)$ the share giving at most $k$. As long as the voters at 0,
+buried ones included, are fewer than $a$, more of them change nothing. Unlike the trim at
+both ends it is not between the mean and the median: every candidate's total rises with
+$t$, the most for those some voters reject. The ties of whole areas are broken by the mean
+as above.
 
 == D21 (`d21`) <sec-d21>
 

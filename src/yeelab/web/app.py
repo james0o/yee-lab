@@ -20,7 +20,7 @@ from pydantic import AfterValidator, BaseModel, Field, field_validator, model_va
 
 from yeelab.build import (D21, Bullet, Burial, Coarse, Compromise, Drawn, Highest, Score, ScoreComparisons, Tally,
                            Winner)
-from yeelab.build.methods import FOUND, SCORE_POWER, TRIM
+from yeelab.build.methods import FOUND, GROUPS, SCORE_POWER, TRIM
 from yeelab.distributions import DISTRIBUTIONS, Distribution
 from yeelab.margin.geometric import PIXEL_MEDIAN, PIXEL_MEDIANS, PixelMedian, outline, pixels_at
 from yeelab.margin.metrics import borders, focus_outline, voronoi_agreement
@@ -144,6 +144,8 @@ def _trim_settings(block, trim: float):
     """Replace the trim of the trimmed means while preserving the built method's
     structure; MAX_TRIM is the median, majority judgment."""
     if isinstance(block, Tally) and block.trim:
+        if block.side != "both":  # off one end only: never the median
+            return Tally(block.ballot, trim=trim, side=block.side)
         if trim >= MAX_TRIM:
             return Tally(block.ballot, statistic="median")
         return Tally(block.ballot, trim=trim)
@@ -165,7 +167,8 @@ def _drawn(method: Winner) -> Winner:
     highest trimmed mean itself; anything else as it is, such as majority judgment at
     MAX_TRIM, which has a tie-break of its own."""
     if (type(method) is Highest and method.n == 1 and method.among is None
-            and isinstance(method.totals, Tally) and method.totals.statistic == "mean"):
+            and isinstance(method.totals, Tally) and method.totals.statistic == "mean"
+            and method.totals.side == "both"):
         return Drawn(method.totals)
     return method
 
@@ -337,6 +340,32 @@ METHOD_INFO = {
                  "trimmed mean of the approvals wins, by the same trim slider as Trimmed mean: at 0 "
                  "it is approval voting. The power uses the same slider as Score; the categories are "
                  "fixed."},
+    "trimmed_low": {"label": "Low-trimmed mean", "description": "Low-trimmed mean: a voter scores "
+                    "every candidate on the Score ballot. Of the voters of a candidate, the trim slider's "
+                    "percent who give it the lowest scores are taken off, and the highest mean score of the "
+                    "rest wins: 0 is Score. Burying voters give a frontrunner the lowest score, so up to "
+                    "that many of them change nothing. The score categories and power use the same sliders "
+                    "as Score."},
+    "quantile_40": {"label": "Quantile 40%", "description": "Majority judgment at the quantile 0.4 instead "
+                    "of the median: a candidate's grade is the highest score that at least 60 % of the "
+                    "voters give it or more. The highest grade wins, ties by the same tie-break as "
+                    "majority judgment, around that quantile. It asks for more agreement than the median."},
+    "quantile_60": {"label": "Quantile 60%", "description": "Majority judgment at the quantile 0.6 instead "
+                    "of the median: a candidate's grade is the highest score that at least 40 % of the "
+                    "voters give it or more. The highest grade wins, ties by the same tie-break as "
+                    "majority judgment, around that quantile. The lowest 60 % of a candidate's scores, "
+                    "where burying voters put theirs, do not lower its grade."},
+    "bucklin": {"label": "Bucklin", "description": "Bucklin: the first choices are counted; if no candidate "
+                "has more than half of the voters, the second choices are added, then the third, until "
+                "someone has. The candidate with the most votes in that round wins."},
+    "resistant": {"label": "Resistant Condorcet", "description": "Resistant Condorcet: the Condorcet winner "
+                  "where it wins every head-to-head by more than 10 % of the voters (55 % against 45 %); "
+                  "elsewhere instant runoff. A narrow Condorcet winner is where burying pays, and instant "
+                  "runoff does not change when voters bury."},
+    "three_round": {"label": "Three-round", "description": "Instant runoff among the three candidates "
+                    "with the most first choices."},
+    "star_two_round": {"label": "STAR two-round", "description": "A runoff on the scores of each ballot, as "
+                       "STAR's, between the Score winner and the two-round winner."},
     "voronoi": {"label": "Voronoi", "description": "The nearest candidate to the pixel, without "
                 "voters: what the ranked methods draw when all voters are at their pixel. With "
                 "pixels at geometric medians it is drawn only where the voters above have one, "
@@ -529,6 +558,10 @@ def config():
     return {
         "methods": [_method_option(name, method) for name, method in MARGINS.items() if name not in FOUND],
         "found": [_method_option(name, MARGINS[name]) for name in FOUND],  # by the search, a row of their own
+        # every method once, in the rows the UI lists them: the known ones by family, the
+        # sketches built by hand, those the search found
+        "groups": [{"label": label, "methods": [_method_option(name, MARGINS[name]) for name in names]}
+                   for label, names in GROUPS.items()],
         "ideals": [{"name": name, **METHOD_INFO[name]} for name in IDEALS],
         "distributions": [{"name": name, **info} for name, info in DISTRIBUTION_INFO.items()],
         "spread": SPREAD_INFO,

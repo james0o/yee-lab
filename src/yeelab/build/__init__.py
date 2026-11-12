@@ -81,11 +81,13 @@ from yeelab.build.blocks import (
     AntiPlurality,
     Ballot,
     BordaCount,
+    Bucklin,
     CandidateTotals,
     Coarse,
     CoarseTrim,
     D21,
     DescendingCoalitions,
+    Dominance,
     Drawn,
     Eliminate,
     Conditional,
@@ -120,9 +122,9 @@ from yeelab.build.voters import (FIRST, PAIRWISE, PROFILE, Ballots, Graded, Scor
                                  Voters)
 
 __all__ = [
-    "AntiPlurality", "Ballot", "Ballots", "BordaCount", "Bullet", "Burial", "CandidateTotals", "Coarse", "CoarseTrim",
+    "AntiPlurality", "Ballot", "Ballots", "BordaCount", "Bucklin", "Bullet", "Burial", "CandidateTotals", "Coarse", "CoarseTrim",
     "Compromise",
-    "D21", "DescendingCoalitions", "Drawn",
+    "D21", "DescendingCoalitions", "Dominance", "Drawn",
     "Conditional", "Eliminate", "Highest", "Lead", "Margins", "Measure", "Mix", "PairDiffs", "PairShares",
     "Pairwise", "Plurality", "Score", "ScoreComparisons", "ScoreAvg", "ScoreCluster", "ScoreDH",
     "ScoreHybrid", "Smith", "StrongestPaths", "Tally", "Top", "Unbeaten", "Undecided", "Union", "Weakest",
