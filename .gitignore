@@ -13,6 +13,11 @@ wheels/
 
 tests/__pycache__/
 .pytest_cache/
+.ruff_cache/
+cache/
+
+# Claude Code: settings, CLAUDE.md with the plan
+.claude/
 
 # Outputs from the retired pixel renderer may remain in existing worktrees.
 src/yeelab/pixels/plots/
