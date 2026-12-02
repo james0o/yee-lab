@@ -380,6 +380,40 @@ primitives (`primitives.Holds`). The rivals are left out (the set `free`), as in
 genetic programming remembers conditions as it remembers methods (`evaluate.Memo`), so a child
 that keeps its parent's `has_winner` does not compute it again.
 
+= The anchored vocabulary <ch-anchored>
+
+With `--anchored` both searches join two kinds of methods: scored ones, which a burying
+voter moves, and anchors, which burial moves little or not at all.
+
+*Scored methods* are all on the ballot Score(6), as the highest of some totals: the mean, the
+trimmed mean at 5, ..., 45 or 49 (both ends), the low-trimmed mean at 10, ..., 70 (only the
+voters who give the least are taken off, `Tally(..., side="low")`), and the judgment at the
+quantile 0.4 or the median (majority judgment, `Tally(..., statistic="median",
+quantile=q)`).
+
+*Anchors* are FPTP, Two Round, D20, IRV, the three-round system, and the Condorcet winner
+resistant to a margin $m$ = 0.03, 0.05 or 0.08 (`Conditional(Dominance(Margins(Pairwise()))
+> m, Unbeaten(...), irv)`: the Condorcet winner where it wins every duel by more than $m$
+of the voters, else IRV).
+
+Three kinds of block join them:
+
+- a Conditional, at most two inside each other, with the conditions of @ch-plain and
+  Dominance of the pairwise margins or of the score comparisons against a threshold;
+- a runoff on the scores of each ballot (`score_runoff`, tie weight 0 or 1) among the two
+  or three best of the first choices or of any scored totals, or the winners of two leaves
+  (STAR is the runoff among the two best by the mean);
+- a scored method only among the finalists of the first choices (`highest_among`), as
+  the highest trimmed mean of the two with the most first choices.
+
+A union is only of two leaves, a Conditional being no finalist. The anchors and the scored
+totals read shares the voters already have for every method (@ch-fast), so the vocabulary
+needs nothing new. The search of Conditionals (`conditional --anchored`) takes as its
+library the methods of this vocabulary without a Conditional (`grammar.anchored_library`,
+about 1500), and reads Top and Lead of the first choices and of the mean score as measures;
+Dominance as a condition is only in the genetic programming, the maps of the
+library holding no more measures than those.
+
 = Choosing the methods <ch-select>
 
 Of millions of methods, the best on a few configurations is partly chance. So the best 200

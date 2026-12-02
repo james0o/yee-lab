@@ -2,6 +2,7 @@ import random
 
 import pytest
 
+from yeelab.build.blocks import Threshold
 from yeelab.build.methods import METHODS
 
 from yeesearch import grammar
@@ -10,7 +11,8 @@ from yeesearch.evaluate import NEEDS, Memo, Prepared, scenarios
 from yeesearch.configs import SETS
 from yeesearch.grammar import (COARSE_BALLOTS, PLAIN_NESTING, RULES, TRIMS, TYPES, Node, build_method, check, from_block,
                                nesting, plain_leaves, positions, random_tree)
-from yeelab.build import (Burial, CoarseTrim, Conditional, Drawn, Highest, ScoreComparisons, Tally, Unbeaten,
+from yeelab.build import (Burial, CoarseTrim, Conditional, Dominance, Drawn, Highest, Score, ScoreComparisons, Tally,
+                          Unbeaten,
                           Winner)
 from yeesearch.pool import parse
 
@@ -220,3 +222,66 @@ def test_remembered_conditions_give_the_same_winners():
         for name in alone:
             assert (remembered[name] == alone[name]).all()
     assert memo.hits > 0
+
+
+@pytest.fixture
+def anchored():
+    rules, depths, nest = dict(RULES), dict(grammar.MIN_DEPTH), grammar.MAX_NESTING
+    grammar.restrict_to_anchored()
+    yield
+    RULES.clear()
+    RULES.update(rules)
+    grammar.MIN_DEPTH.clear()
+    grammar.MIN_DEPTH.update(depths)
+    grammar.MAX_NESTING = nest
+
+
+def test_the_anchored_vocabulary_joins_scored_methods_and_anchors(anchored):
+    """Its random methods use only its rules, all of them, a union only of leaves, a
+    Conditional at most PLAIN_NESTING deep, and every tree prints as an expression that
+    gives the same tree back."""
+    assert set(RULES) == set(grammar.ANCHORED_RULES)
+    trees = grammar.ramped(random.Random(0), 400, range(3, 9))
+    assert {node.rule for tree in trees for _, node, _ in positions(tree)} == set(RULES)
+    for tree in trees:
+        assert check(tree) and nesting(tree) <= PLAIN_NESTING
+        for _, node, _ in positions(tree):
+            if node.rule == "union":
+                assert not any(child.rule in ("conditional", "score_runoff", "highest_among") for child in node.children)
+        method = build_method(tree)
+        # `A != B` of an Eliminate A and a Highest B (a subclass) evaluates as `B != A`, Python trying
+        # the subclass's reflected operator first: the same method, so the tree is that of the
+        # parsed expression and it prints as itself from then on
+        parsed = parse(repr(method))
+        assert repr(parse(repr(parsed))) == repr(parsed)
+        assert from_block(parsed) is not None and repr(build_method(from_block(parsed))) == repr(parsed)
+        if "!=" not in repr(method) and "==" not in repr(method):
+            assert parsed.same_as(method) and from_block(method) == tree
+
+
+def test_anchored_trees_of_known_methods(anchored):
+    for name in ("fptp", "two_round", "d20", "irv", "three_round"):
+        assert from_block(METHODS[name]) == Node(name)
+    assert from_block(METHODS["star"]) == Node("score_runoff", (0.0,), (Node("finalists", (2,), (Node("mean_totals"),)),))
+    assert from_block(METHODS["mj"]) == Node("highest", (), (Node("median_totals", (0.5,)),))
+    assert from_block(METHODS["quantile_40"]) == Node("highest", (), (Node("median_totals", (0.4,)),))
+    assert from_block(METHODS["trimmed"]) == Node("highest", (), (Node("trimmed_totals", (25,)),))
+    assert from_block(METHODS["resistant"]) is None  # a margin of 0.1 is not one of RESISTANT
+    low = Highest(Tally(Score(6, power=1.5), trim=30, side="low"))
+    assert from_block(low) == Node("highest", (), (Node("low_totals", (30,)),))
+    dominance = Threshold(Dominance(ScoreComparisons(Score(6, power=1.5))), 0.05)
+    assert from_block(dominance, "condition") == Node(
+        "threshold", (0.05, True), (Node("dominance", (), (Node("score_comparisons", (0.0,), (Node("score", (6,)),)),)),))
+    for name in ("borda", "koth", "schulze", "search_1", "coarse_3"):
+        assert from_block(METHODS[name]) is None
+
+
+def test_the_anchored_library_has_no_conditional_and_reads_the_cached_shares(anchored):
+    library, leaves = grammar.anchored_library(), grammar.anchored_leaves()
+    assert len(leaves) == len(grammar.ANCHORED_NAMED) + len(grammar.RESISTANT) + len(grammar.anchored_totals())
+    assert set(leaves) <= set(library) and len(library) > 1000
+    for source, node in library.items():
+        assert repr(build_method(node)) == source and node.rule != "conditional"
+    for source in [*leaves, *list(library)[::40]]:
+        assert Burial(parse(source), 0.3).needs <= NEEDS
+    assert sum(isinstance(parse(source), Conditional) for source in leaves) == len(grammar.RESISTANT)  # leaves, not joins

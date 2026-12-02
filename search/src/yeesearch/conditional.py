@@ -57,7 +57,7 @@ from yeelab.build.blocks import CombinedCondition, Threshold, WinnerComparison
 
 from yeesearch.evaluate import BURIED, NODE_COST, PIXEL_MEDIAN, SINCERE, Scorer, objective, trimmed
 from yeesearch import grammar
-from yeesearch.grammar import (COARSE_BALLOTS, COARSE_LEVELS, NEST, THRESHOLDS, TIE_WEIGHTS, coarse_leaves,
+from yeesearch.grammar import (COARSE_BALLOTS, COARSE_LEVELS, NEST, THRESHOLDS, TIE_WEIGHTS, anchored_library, coarse_leaves,
                                coarse_probes, complexity, from_block, plain_leaves, size)
 from yeesearch.pool import parse
 from yeesearch.primitives import MEASURES, MapStore, enumerated, found, known, side
@@ -229,7 +229,8 @@ class Space:
 def library(runs: Path, max_size: int, vocabulary: str | None = None) -> list[str]:
     """The sources of the primitives: the grammar enumerated, the known methods (and
     EXTRA, which the grammar cannot build), the best of the GP runs; with the `vocabulary`
-    "plain", the leaves of the plain vocabulary; "coarse", the methods among the leaves
+    "plain", the leaves of the plain vocabulary; "anchored", the methods of the anchored one
+    that need no Conditional (grammar.anchored_library); "coarse", the methods among the leaves
     of the coarse vocabulary (as restricted: with or without the extra ones) and the
     runoffs of each coarse ballot and tie weight among the candidates of every leaf
     `among` (a trimmed mean's draw or best), not those among two methods."""
@@ -237,6 +238,8 @@ def library(runs: Path, max_size: int, vocabulary: str | None = None) -> list[st
 
     if vocabulary == "plain":
         return list(plain_leaves())
+    if vocabulary == "anchored":
+        return list(anchored_library())
     if vocabulary == "coarse":
         leaves = {source: node for source, node in coarse_leaves().items() if node.rule in grammar.RULES}
         methods = [source for source, node in leaves.items() if "method" in grammar.RULES[node.rule].fills]
@@ -637,8 +640,8 @@ def run(out: Path, runs: Path = Path("runs"), max_size: int = 8, same_size: int 
     training (train.json), of the validation (validation.json), the test report and a
     summary (summary.md). With `estimate`, only the numbers of conditions and Conditionals
     and how long they take. `pixel_median` as evaluate.Scorer; `maps` the directory of the
-    maps (out/maps), which every pixel median shares; `vocabulary`: "plain" or "coarse",
-    the library is that vocabulary (grammar.restrict_to_plain or restrict_to_coarse, by
+    maps (out/maps), which every pixel median shares; `vocabulary`: "plain", "anchored" or "coarse",
+    the library is that vocabulary (grammar.restrict_to_plain, restrict_to_coarse or restrict_to_anchored, by
     the caller), the coarse one with the conditions has_winner (holds)."""
     log = console.print
     started = time.perf_counter()

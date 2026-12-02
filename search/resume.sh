@@ -6,7 +6,7 @@
 #
 # The run goes on from what it had written to the disk and stops by itself at the time
 # given (nothing happens after it); a run already going on in the directory is left alone.
-# A third argument "plain", "coarse" or "coarse-extra" goes on with a run of that
+# A third argument "plain", "coarse", "coarse-extra" or "anchored" goes on with a run of that
 # vocabulary (night.sh ... plain).
 # Its output is appended to resume.log in the run's directory.
 cd "$(dirname "$0")" || exit 1
@@ -17,6 +17,7 @@ case "$3" in
     plain) vocabulary=--plain ;;
     coarse) vocabulary=--coarse ;;
     coarse-extra) vocabulary="--coarse --extra" ;;
+    anchored) vocabulary=--anchored ;;
 esac
 mkdir -p "$out"
 sleep 60  # let the system settle after the start

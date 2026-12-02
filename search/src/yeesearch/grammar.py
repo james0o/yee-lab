@@ -36,16 +36,27 @@ ballot among the candidates tied at the top of a trimmed mean (Drawn), its two o
 best, or the winners of two leaves (no runoff, no Conditional), a ballot of any level for
 the runoff whatever the level of the trim; the conditions are same, elects, & and | of them, and has_winner: some
 trim of Coarse 3 or 6 elects the winner of a method (CoarseTrim). Conditionals at most
-PLAIN_NESTING deep."""
+PLAIN_NESTING deep.
+
+restrict_to_anchored() narrows it to the anchored vocabulary: scored methods that burial moves
+(the mean, the trimmed means of both ends or the low end only, majority judgment and its
+quantile 0.4, all on Score(6)) next to anchors that it moves little or not at all (FPTP, the
+two-round system, D20, IRV, the three-round one and the Condorcet winner resistant to a
+margin, ANCHORED_NAMED, RESISTANT). They are joined by three kinds of block: a Conditional, a
+runoff on the scores of each ballot (score_runoff) among the finalists of a scored method
+or of the first choices or the winners of two leaves, and a scored method only among the
+finalists of the first choices (highest_among). The conditions are same, elects, & and | of them,
+and thresholds of Top and Lead of the first choices or the mean score and of Dominance of the
+pairwise margins or the score comparisons. Conditionals at most PLAIN_NESTING deep."""
 
 import itertools
 import random
 from dataclasses import dataclass, field, fields
 from functools import cache
 
-from yeelab.build import (D21, AntiPlurality, BordaCount, Coarse, CoarseTrim, Conditional, DescendingCoalitions, Drawn,
-                          Eliminate, Highest, Lead, Margins, Pairwise, Plurality, Score, ScoreComparisons, Smith,
-                          StrongestPaths, Tally, Top, Unbeaten, Union, Weakest, Winner)
+from yeelab.build import (D21, AntiPlurality, BordaCount, Coarse, CoarseTrim, Conditional, DescendingCoalitions,
+                          Dominance, Drawn, Eliminate, Highest, Lead, Margins, Pairwise, Plurality, Score,
+                          ScoreComparisons, Smith, StrongestPaths, Tally, Top, Unbeaten, Union, Weakest, Winner)
 from yeelab.build.blocks import Block, CombinedCondition, Threshold, TrimmedWinnerCondition, WinnerComparison
 from yeelab.build.methods import METHODS
 from yeelab.build.voters import FIRST, PAIRWISE, PROFILE, Ballots, Graded, Scored, ScoredPairwise
@@ -69,6 +80,10 @@ PLAIN_NESTING = 2  # Conditionals inside each other in the plain vocabulary, and
 COARSE_NAMED = ("fptp", "two_round", "condorcet")  # of yeelab.build.methods: burial moves neither fptp nor two_round much
 EXTRA_NAMED = ("d20", "dac", "koth")  # of the coarse vocabulary with extra=True
 COARSE_TRIMMED = (3, 6)  # levels of the trimmed means and of has_winner: Coarse 2's trim changes nothing
+ANCHORED_NAMED = ("fptp", "two_round", "d20", "irv", "three_round")  # of yeelab.build.methods: burial moves them little
+RESISTANT = (0.03, 0.05, 0.08)  # margins of the Condorcet winner that resist burial (methods.resistant: 0.1)
+LOW_TRIMS = (10, 20, 30, 40, 50, 60, 70)  # of the trimmed mean that takes voters off the low end only
+QUANTILES = (0.4, 0.5)  # of the judgment of Score(6): 0.5 is majority judgment
 MAX_DEPTH = 12  # 9 and 40 before 2026-10-28: room for Conditionals in Conditionals
 MAX_NODES = 60
 MAX_NESTING = MAX_NODES  # of Conditionals: no limit but MAX_NODES, unless restrict_to_plain()
@@ -162,6 +177,37 @@ COARSE_RULES = {rule.name: rule for rule in [  # "leaf": a method of no other me
 ]}
 EXTRA_RULES = {name: _rule(name, "method leaf", "", (), lambda p, c, method=METHODS[name]: method)
                for name in EXTRA_NAMED}
+FIRST_CHOICES = Tally(Plurality())
+SCORE_6 = SCORE_BALLOTS[6]
+M = Margins(Pairwise())
+
+
+def _resistant(threshold):
+    return Conditional(Threshold(Dominance(M), threshold), Unbeaten(M), METHODS["irv"])
+
+
+# "leaf": a method that elects by one rule, not by joining others, so that a union of two of them is the
+# finalists of a runoff
+ANCHORED_RULES = {rule.name: rule for rule in [
+    *(RULES[name] for name in ("threshold", "same", "both", "elects", "margins", "score_comparisons", "top", "lead")),
+    _rule("conditional", "method", "if method method", (), lambda p, c: Conditional(c[0], c[1], c[2])),
+    _rule("score", "ballot score", "", ((6,),), lambda p, c: SCORE_6),
+    _rule("first_tally", "mean", "", (), lambda p, c: FIRST_CHOICES),
+    _rule("mean_totals", "totals mean", "", (), lambda p, c: Tally(SCORE_6)),
+    _rule("trimmed_totals", "totals", "", (TRIMS[1:],), lambda p, c: Tally(SCORE_6, trim=p[0])),
+    _rule("low_totals", "totals", "", (LOW_TRIMS,), lambda p, c: Tally(SCORE_6, trim=p[0], side="low")),
+    _rule("median_totals", "totals", "", (QUANTILES,), lambda p, c: Tally(SCORE_6, statistic="median", quantile=p[0])),
+    _rule("dominance", "measure", "diffs", (), lambda p, c: Dominance(c[0])),
+    *(_rule(name, "method leaf", "", (), lambda p, c, method=METHODS[name]: method) for name in ANCHORED_NAMED),
+    _rule("resistant", "method leaf", "", (RESISTANT,), lambda p, c: _resistant(p[0])),
+    _rule("highest", "method leaf", "totals", (), lambda p, c: Highest(c[0])),
+    _rule("highest_among", "method", "totals among", (), lambda p, c: Highest(c[0], among=c[1])),
+    _rule("score_runoff", "method", "among", (TIE_WEIGHTS,),
+          lambda p, c: Unbeaten(ScoreComparisons(SCORE_6, tie_weight=p[0]), among=c[0])),
+    _rule("finalists", "among", "totals", (FINALISTS,), lambda p, c: Highest(c[0], n=p[0])),
+    _rule("finalists_first", "among", "", (FINALISTS,), lambda p, c: Highest(FIRST_CHOICES, n=p[0])),
+    _rule("union", "among", "leaf leaf", (), lambda p, c: Union(c[0], c[1])),
+]}
 
 
 def _min_depths() -> dict[str, int]:
@@ -194,6 +240,54 @@ def restrict_to_plain():
     """The grammar of this process from now on, in place for all who imported it, is the
     plain vocabulary (PLAIN_RULES). The workers that score methods do not need to know."""
     _restrict(PLAIN_RULES)
+
+
+def restrict_to_anchored():
+    """As restrict_to_plain(), the anchored vocabulary (ANCHORED_RULES)."""
+    _restrict(ANCHORED_RULES)
+
+
+@cache
+def anchored_leaves() -> dict[str, "Node"]:
+    """{repr of the method: its tree} of every leaf of the anchored vocabulary: the anchors,
+    the Condorcet winner resistant to each margin, and the highest of each scored totals."""
+    leaves = {}
+    for name, rule in ANCHORED_RULES.items():
+        if "leaf" in rule.fills and not rule.children:
+            for params in itertools.product(*rule.params):
+                leaves.setdefault(repr(rule.build(params, ())), Node(name, params))
+    for totals in anchored_totals():
+        leaves.setdefault(repr(Highest(build(totals))), Node("highest", (), (totals,)))
+    return leaves
+
+
+@cache
+def anchored_totals() -> list["Node"]:
+    """The totals of the scored methods of the anchored vocabulary, as trees."""
+    out = []
+    for name, rule in ANCHORED_RULES.items():
+        if "totals" in rule.fills:
+            out += [Node(name, params) for params in itertools.product(*rule.params)]
+    return out
+
+
+@cache
+def anchored_library() -> dict[str, "Node"]:
+    """{repr: tree} of the methods of the anchored vocabulary that need no Conditional, the
+    library of its search of Conditionals: the leaves, the scored methods among the finalists
+    of the first choices and among those of two anchors, and the runoffs on the scores of each
+    ballot (both tie weights) among the finalists of every scored totals and of the first
+    choices, and the winners of any two leaves."""
+    leaves = list(anchored_leaves().values())
+    anchors = [leaf for leaf in leaves if leaf.rule != "highest"]
+    first = [Node("finalists_first", (n,)) for n in FINALISTS]
+    finalists = [Node("finalists", (n,), (totals,)) for totals in anchored_totals() for n in FINALISTS]
+    pairs = lambda group: [Node("union", (), pair) for pair in itertools.combinations(group, 2)]  # noqa: E731
+    among = [*first, *finalists, *pairs(leaves)]
+    methods = [*leaves, *(Node("highest_among", (), (totals, where))
+                          for totals in anchored_totals() for where in (*first, *pairs(anchors))),
+               *(Node("score_runoff", (weight,), (where,)) for where in among for weight in TIE_WEIGHTS)]
+    return {repr(build_method(node)): node for node in methods}
 
 
 def restrict_to_coarse(extra: bool = False):
@@ -446,8 +540,24 @@ class _Unknown(Exception):
     pass
 
 
+def _anchored_totals(block: Tally) -> Node:
+    """The tree of a Tally of the anchored vocabulary: the first choices, or the mean, the
+    trimmed mean, the low-trimmed mean or the quantile judgment of Score(6)."""
+    if repr(block) == repr(FIRST_CHOICES):
+        return Node("first_tally")
+    if block.ballot != SCORE_6:
+        raise _Unknown(repr(block))
+    if block.statistic == "median":
+        return Node("median_totals", (block.quantile,))
+    if not block.trim:
+        return Node("mean_totals")
+    return Node("low_totals" if block.side == "low" else "trimmed_totals", (block.trim,))
+
+
 def _from_block(block, slot: str) -> Node:  # noqa: C901 -- one case per block
     match block:
+        case Tally() if "score_runoff" in RULES:
+            return _anchored_totals(block)
         case Plurality():
             return Node("plurality")
         case AntiPlurality():
@@ -481,6 +591,20 @@ def _from_block(block, slot: str) -> Node:  # noqa: C901 -- one case per block
                         (_from_block(block.first, "condition"), _from_block(block.second, "condition")))
         case Winner() if slot == "if":
             return Node("elects", (), (_from_block(block, "method"),))
+        case Dominance():
+            return Node("dominance", (), (_from_block(block.diffs, "diffs"),))
+        case Winner() if "score_runoff" in RULES and repr(block) in anchored_leaves():
+            leaf = anchored_leaves()[repr(block)]
+            if slot in RULES[leaf.rule].fills:
+                return leaf
+            raise _Unknown(repr(block))
+        case Unbeaten(diffs=ScoreComparisons(ballot=Score() as ballot), against=None) if (
+                "score_runoff" in RULES and block.among is not None and type(ballot) is Score
+                and SCORE_BALLOTS.get(ballot.levels) == ballot):
+            return Node("score_runoff", (float(block.diffs.tie_weight),), (_from_block(block.among, "among"),))
+        case Highest(n=n, among=None) if ("score_runoff" in RULES and n > 1 and isinstance(block.totals, Tally)
+                                          and repr(block.totals) == repr(FIRST_CHOICES)):
+            return Node("finalists_first", (n,))
         case Winner() if "trimmed" in RULES and repr(block) in plain_leaves():
             return plain_leaves()[repr(block)]
         case Winner() if "coarse_runoff" in RULES and repr(block) in coarse_leaves():

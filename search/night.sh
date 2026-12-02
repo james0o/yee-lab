@@ -7,7 +7,7 @@
 # GB of voters and remembered subtrees, so 4 take about 10 GB; 3 leave room for a browser).
 # A third argument "plain" searches only the plain vocabulary (grammar.restrict_to_plain),
 # "coarse" only the coarse one (grammar.restrict_to_coarse), "coarse-extra" that with D20,
-# DAC and KOTH.
+# DAC and KOTH, "anchored" only the anchored one (grammar.restrict_to_anchored).
 # First every Conditional of the library, one and two levels deep (yee-search conditional,
 # about an hour and a half), then genetic programming from their best until the time given (06:00 by
 # default: the report after it takes an hour), then the report of the GP run on the test
@@ -25,8 +25,9 @@ case "$3" in
     plain) vocabulary=--plain; name=plain ;;
     coarse) vocabulary=--coarse; name=coarse ;;
     coarse-extra) vocabulary="--coarse --extra"; name=coarse-extra ;;
+    anchored) vocabulary=--anchored; name=anchored ;;
     "") ;;
-    *) echo "unknown vocabulary: $3 (plain, coarse or coarse-extra)" >&2; exit 1 ;;
+    *) echo "unknown vocabulary: $3 (plain, coarse, coarse-extra or anchored)" >&2; exit 1 ;;
 esac
 conditional=runs/$day-$name-conditional
 gp=runs/$day-$name-gp

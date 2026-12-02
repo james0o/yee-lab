@@ -30,23 +30,28 @@ def gp(out: Path = typer.Option(..., help="directory of the run; an existing one
                                               "rivals of the training set; give it again to continue such a run"),
        coarse: bool = typer.Option(False, help="only the coarse vocabulary (grammar.restrict_to_coarse), without "
                                                "the rivals; give it again to continue such a run"),
+       anchored: bool = typer.Option(False, help="only the anchored vocabulary (grammar.restrict_to_anchored), "
+                                                 "without the rivals; give it again to continue such a run"),
        extra: bool = typer.Option(False, help="with --coarse, D20, DAC and KOTH too")):
     """Genetic programming over the grammar, against burial by 30 % of the voters."""
     from yeesearch.gp import run
 
-    vocabulary = _vocabulary(plain, coarse, extra)
+    vocabulary = _vocabulary(plain, coarse, extra, anchored)
     run(out, hours, population, workers, seed, timeout, generations, _time(until) if until else None, seed_from,
         "free" if vocabulary else "train")
 
 
-def _vocabulary(plain: bool, coarse: bool, extra: bool) -> str | None:
+def _vocabulary(plain: bool, coarse: bool, extra: bool, anchored: bool = False) -> str | None:
     """Restricts the grammar of this process to the vocabulary asked for, and names it."""
     from yeesearch import grammar
 
-    if plain and coarse:
-        raise typer.BadParameter("--plain or --coarse, not both")
+    if plain + coarse + anchored > 1:
+        raise typer.BadParameter("--plain, --coarse or --anchored, not more than one")
     if extra and not coarse:
         raise typer.BadParameter("--extra goes with --coarse")
+    if anchored:
+        grammar.restrict_to_anchored()
+        return "anchored"
     if plain:
         grammar.restrict_to_plain()
         return "plain"
@@ -113,12 +118,14 @@ def conditional(out: Path = typer.Option(..., help="directory of the search; the
                 plain: bool = typer.Option(False, help="only the plain vocabulary (grammar.restrict_to_plain)"),
                 coarse: bool = typer.Option(False, help="only the coarse vocabulary (grammar.restrict_to_coarse), "
                                                         "with the conditions has_winner"),
+                anchored: bool = typer.Option(False, help="only the anchored vocabulary "
+                                                          "(grammar.restrict_to_anchored)"),
                 extra: bool = typer.Option(False, help="with --coarse, D20, DAC and KOTH too")):
     """Every Conditional(c, A, B) of the primitives (the grammar up to --max-size blocks,
     the known methods, the best of the GP runs), scored from their maps."""
     from yeesearch.conditional import run, summary_again
 
-    vocabulary = _vocabulary(plain, coarse, extra)
+    vocabulary = _vocabulary(plain, coarse, extra, anchored)
     if summary:
         summary_again(out, top_test)
         return
