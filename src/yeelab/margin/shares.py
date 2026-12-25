@@ -698,7 +698,7 @@ class ScoreGrid:
         values = self._at(short, [(0, row) for row in range(short.shape[1])], cells, mask)
         return np.moveaxis(values.reshape(len(cells), 2, 2, self.levels), 1, 0)
 
-    def moved(self, a: int, b: int, bury: float, compromise: float, cells: np.ndarray,
+    def moved(self, a: int, b: int, bury: float | tuple[float, float], compromise: float, cells: np.ndarray,
               tie_weight: float = 0.0, mask=None) -> np.ndarray:
         """(P, C, C): how much the score comparisons of the voters of each point
         move where `bury` of them bury and `compromise` of them compromise against the
@@ -730,6 +730,6 @@ class _Within:
     def moved_grades(self, a: int, b: int, cells: np.ndarray) -> np.ndarray:
         return self.grid.moved_grades(a, b, cells, self.mask)
 
-    def moved(self, a: int, b: int, bury: float, compromise: float, cells: np.ndarray,
+    def moved(self, a: int, b: int, bury: float | tuple[float, float], compromise: float, cells: np.ndarray,
               tie_weight: float = 0.0) -> np.ndarray:
         return self.grid.moved(a, b, bury, compromise, cells, tie_weight, self.mask)

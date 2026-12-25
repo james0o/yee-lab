@@ -52,6 +52,9 @@
     # 30% of the voters rank the frontrunner they like less of the two with the most
     # first choices last
     Burial(borda, share=0.3)
+    # only where it pays: 30% of the voters who like the losing frontrunner more bury the
+    # winning one, where theirs then wins
+    Burial(borda, share=0.3, only_if_pays=True)
     # 30% of the voters whose first choice is neither frontrunner rank the one they like
     # more first
     Compromise(fptp, share=0.3)

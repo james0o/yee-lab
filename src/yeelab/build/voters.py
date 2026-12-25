@@ -36,7 +36,8 @@ only those at the points of its grid.
                         and likewise for b
                     moved(a, b, bury, compromise, cells)   (P, C, C): how much the strict
                         score comparisons move where those shares of the voters bury
-                        and compromise, each whatever the other does
+                        and compromise, each whatever the other does; two numbers as
+                        `bury` are the shares that bury a and that bury b
     strips      (Striped(angle)): the voters cut into STRIPS strips across a direction,
                 each with every other share of its own voters (strips, a Voters each,
                 whose shares add up to these, and mass (...,), the share of the voters
@@ -175,9 +176,10 @@ class Voters:
     # the strategies against these frontrunners that the score comparisons are not moved by
     # yet (Voters.compared): the shares of the voters who bury and who compromise, each
     # whatever the other does, of the part `kept` of the voters, those who do not bullet
-    # vote (strategic.py)
+    # vote (strategic.py); two numbers as `bury` are the shares that bury each frontrunner,
+    # of the voters who rank it lower
     frontrunners: tuple[int, int] | None = None
-    bury: float = 0.0
+    bury: float | tuple[float, float] = 0.0
     compromise: float = 0.0
     kept: float = 1.0
     # the voters of each strip (Striped), whose shares add up to these, and the share of

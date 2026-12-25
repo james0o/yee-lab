@@ -782,12 +782,14 @@ def _moved_by(points, candidates, levels, a, b, bury, compromise, rule=RANGE):
     """M[..., c, e]: how much the strict comparison of c and e of the voter at each point
     moves, mixed over the kinds of strategic voters by their shares: burying (the
     frontrunner of a and b ranked lower gets 0), compromising (the other gets the top score
-    if neither is first) and both."""
+    if neither is first) and both. Two numbers as `bury`: the shares that bury a and b."""
     rank = np.argsort(np.argsort(distances(points, candidates), axis=-1, kind="stable"), axis=-1)
     scores = scored(points, candidates, levels, rule).astype(np.int64)
     upper = np.where(rank[..., a] < rank[..., b], a, b)[..., None]
     lower = np.where(rank[..., a] < rank[..., b], b, a)[..., None]
     neither = (rank[..., a] > 0) & (rank[..., b] > 0)
+    if isinstance(bury, tuple):
+        bury = np.where(lower == a, *bury)[..., None]
 
     def compare(given_scores):
         return np.sign(given_scores[..., :, None] - given_scores[..., None, :])
@@ -847,7 +849,7 @@ def test_moved_grades_are_the_mean_of_each_rectangle(levels, rule):
         moved_grades(ballot_table(xs, ys, FIVE, levels, sub, rule), a, b)
 
 
-@pytest.mark.parametrize("bury, compromise", [(0.4, 0.3), (1, 0), (0, 1)])
+@pytest.mark.parametrize("bury, compromise", [(0.4, 0.3), (1, 0), (0, 1), ((0.4, 0.0), 0.3), ((0.0, 1.0), 0)])
 @pytest.mark.parametrize("rule", [RANGE, CLUSTER])
 @pytest.mark.parametrize("levels", [2, 6])
 def test_moved_comparisons_are_the_mean_of_each_rectangle(levels, rule, bury, compromise):

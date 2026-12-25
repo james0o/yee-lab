@@ -11,7 +11,8 @@ of them is first already), on the points of each pair of frontrunners, with the 
 shares and comparisons of a stand-in for the ballots of the voter grid (_Grid, which
 test_score.py checks against sampled voters); their margin is at most the poll's.
 Burial keeps FPTP and the two-round system, compromise the two-round system, and where
-all voters compromise FPTP and IRV elect its winner too. Bullet(Burial(Compromise(method,
+all voters compromise FPTP and IRV elect its winner too. Burial only where it pays is
+checked against its definition from the same moved profiles, of one camp. Bullet(Burial(Compromise(method,
 y), q), b), where b of the voters bullet vote and of the others q bury and y compromise,
 each whatever the other does, is checked against the references of references.py on the
 weak orders of all kinds of voters, and STAR's comparisons moved once for all of them.
@@ -139,6 +140,9 @@ class _Grid:
             buried = rng.random((*graded.shape[:-1], n, graded.shape[-1]))
             raised = (1 - buried) * rng.random(buried.shape)
             self.buried_all, self.raised_all = (part * graded[..., :, None, :] for part in (buried, raised))
+        # of how much the comparisons move, the part of the voters who rank c below e
+        part = np.triu(rng.random((*unscored.shape, n)), 1)
+        self.lower_part = part + np.swapaxes(np.triu(1 - part, 1), -1, -2)
 
     def moved_grades(self, a, b, cells):
         """(2, P, 2, L): those of a and b against each other, buried and raised."""
@@ -147,7 +151,14 @@ class _Grid:
 
     def moved_all(self, a, b, bury, compromise):
         """moved() at every point, (..., C, C)."""
-        moved = np.tensordot([bury * (1 - compromise), (1 - bury) * compromise, bury * compromise], self.kinds, 1)
+        def mixed(bury):
+            return np.tensordot([bury * (1 - compromise), (1 - bury) * compromise, bury * compromise], self.kinds, 1)
+
+        if isinstance(bury, tuple):  # the shares that bury a and that bury b
+            moved = sum(mixed(share) * self.lower_part[..., c, e, None, None]
+                        for share, c, e in ((bury[0], a, b), (bury[1], b, a)))
+        else:
+            moved = mixed(bury)
         n = moved.shape[-1]
         pairs = np.zeros((n, n), dtype=bool)
         pairs[[a, b], :] = pairs[:, [a, b]] = True
@@ -182,13 +193,14 @@ def _grid_of(voters):
     return voters.ballots[Ballots(SCORE_BALLOT.scored)]
 
 
-def _buried_profile(rankings, probs, share, a, b):
+def _buried_profile(rankings, probs, share, a, b, camp=None):
     """Every ranking twice: as it is with 1 - share of its voters, and with share of them
-    with the one of a and b it ranks lower moved last."""
+    with the one of a and b it ranks lower moved last; with `camp`, only where that is not
+    the camp's own."""
     buried = []
     for ranking in rankings.tolist():
         lower = a if ranking.index(a) > ranking.index(b) else b
-        buried.append([c for c in ranking if c != lower] + [lower])
+        buried.append(ranking if lower == camp else [c for c in ranking if c != lower] + [lower])
     return (np.concatenate([rankings, np.array(buried, dtype=rankings.dtype)]),
             np.concatenate([(1 - share) * probs, share * probs], axis=-1))
 
@@ -580,6 +592,126 @@ def test_strategic_voters_need_their_shares():
     np.testing.assert_array_equal(_strategy_shares(rankings, probs.reshape(2, 3, -1)).compared(key),
                                   scored.scored_pairwise[key])
 
+# ---------------------------------------------------------------- Burial of one camp, and only where it pays
+
+
+def _buried_by(voters, share, a, b, camp):
+    """The voters of points in a row with `share` of those who rank `camp` above the other
+    one of a and b burying that one, with every share put together here: from the profile
+    of one camp's buried rankings and the stand-ins for the ballots (_Grid)."""
+    rival = a + b - camp
+    unscored, compared, graded = {}, {}, {}
+    row, column = voters.cells[:, 0], voters.cells[:, 1]
+    for key, values in voters.unscored.items():
+        unscored[key] = values.copy()
+        unscored[key][:, rival] += share * voters.grid(key).taken_all[row, column, rival, camp]
+    for key, values in voters.scored_pairwise.items():
+        bury = (share, 0.0) if rival == a else (0.0, share)
+        compared[key] = values + voters.grid(key.scored).moved_all(a, b, bury, 0)[row, column]
+    for key, values in voters.graded.items():
+        graded[key] = values.copy()
+        change = share * voters.grid(key.scored).buried_all[row, column, rival, camp]
+        graded[key][:, rival] -= change
+        graded[key][:, rival, 0] += change.sum(axis=-1)
+    return replace(voters_of(*_buried_profile(voters.rankings, voters.probs, share, a, b, camp)),
+                   unscored=unscored, scored_pairwise=compared, graded=graded)
+
+
+def test_the_shares_where_one_camp_buries(profile):
+    """Only the voters who rank the camp's frontrunner higher bury, and only the other
+    frontrunner: no other share changes than its. What the two camps move adds up to what
+    burying in both moves."""
+    voters = _strategy_shares(*profile)
+    key, compared, grades = SCORE_BALLOT.scored, ScoredPairwise(SCORE_BALLOT.scored), Graded(SCORE_BALLOT.scored)
+    row = voters.at(np.ones(voters.shape, dtype=bool))
+    n = voters.n_candidates
+    for a, b in ((0, 1), (n - 1, 0)):
+        both, moves = burying(row, BURIAL, a, b), []
+        for camp, rival in ((a, b), (b, a)):
+            moved = burying(row, BURIAL, a, b, camp=camp)
+            # the comparisons are noted for the frontrunners in order
+            expected = _buried_by(row, BURIAL, min(a, b), max(a, b), camp)
+            np.testing.assert_array_equal(moved.first, row.first)
+            np.testing.assert_array_equal(moved.rankings, expected.rankings)
+            np.testing.assert_allclose(moved.probs, expected.probs, rtol=1e-6, atol=0)
+            np.testing.assert_allclose(moved.pairwise, expected.pairwise, rtol=0, atol=1e-6)
+            np.testing.assert_allclose(moved.unscored[key], expected.unscored[key], rtol=0, atol=1e-12)
+            np.testing.assert_allclose(moved.graded[grades], expected.graded[grades], rtol=0, atol=1e-12)
+            np.testing.assert_allclose(moved.compared(compared), expected.scored_pairwise[compared], rtol=0, atol=1e-12)
+            others = np.setdiff1d(np.arange(n), [rival])
+            np.testing.assert_array_equal(moved.unscored[key][:, others], row.unscored[key][:, others])
+            np.testing.assert_array_equal(moved.graded[grades][:, others], row.graded[grades][:, others])
+            np.testing.assert_array_equal(moved.pairwise[:, others[:, None], others],
+                                          row.pairwise[:, others[:, None], others])
+            moves.append(moved)
+        for of in (lambda v: v.pairwise, lambda v: v.unscored[key], lambda v: v.graded[grades],
+                   lambda v: v.compared(compared)):
+            np.testing.assert_allclose(sum(of(moved) - of(row) for moved in moves), of(both) - of(row), rtol=0, atol=1e-6)
+    with pytest.raises(ValueError, match="the camp that buries must be a frontrunner, 0 or 1, not 2"):
+        burying(row, BURIAL, 0, 1, camp=2)
+
+
+def test_burying_twice_adds_up_by_camp():
+    """The comparisons are noted with the shares that bury each frontrunner, in the order
+    of the frontrunners, whichever way round they are given; one number where the same."""
+    rankings, probs = random_profiles(3, 6)
+    voters = _strategy_shares(rankings, probs.reshape(2, 3, -1))
+    for a, b in ((0, 2), (2, 0)):
+        once = burying(voters, 0.4, a, b, camp=0)  # 2 is buried
+        assert once.frontrunners == (0, 2) and once.bury == (0.0, 0.4)
+        assert burying(once, 0.4, a, b, camp=2).bury == 0.4
+        assert burying(once, 0.5, a, b).bury == (0.5, 0.7)
+
+
+def test_burial_only_where_it_pays(profile):
+    """By its definition, point by point: where one frontrunner wins without burial and
+    the other one with its camp burying the winner, the other one; everywhere else the
+    winner without burial. The margin is the smallest of the method's without burial, its
+    margin with it where a frontrunner wins, and the poll's."""
+    rankings, probs = profile
+    voters, n = _strategy_shares(rankings, probs), rankings.shape[1]
+    pairs, gap = _pairs(voters)
+    paid = 0
+    for name, method in TESTED_METHODS.items():
+        winner, margin = Burial(method, BURIAL, only_if_pays=True).evaluate(voters)
+        sincere, sincere_margin = method.evaluate(voters)
+        expected, expected_margin = sincere.copy(), np.minimum(sincere_margin, gap)
+        for pair in np.unique(pairs):
+            a, b = np.flatnonzero((pair >> np.arange(n)) & 1)
+            for camp, rival in ((a, b), (b, a)):
+                at = (pairs == pair) & (sincere == rival)
+                if not at.any():
+                    continue
+                buried, buried_margin = method.evaluate(_buried_by(voters.at(at), BURIAL, a, b, camp))
+                expected[at] = np.where(buried == camp, camp, rival)
+                expected_margin[at] = np.minimum(expected_margin[at], buried_margin)
+        clear = expected_margin > TOLERANCE
+        assert clear.mean() > 0.3, name  # not vacuous
+        np.testing.assert_array_equal(winner[clear], expected[clear], err_msg=name)
+        np.testing.assert_allclose(margin, expected_margin, rtol=0, atol=1e-5, err_msg=name)
+        paid += (winner != sincere).sum()
+        chosen, chosen_margin = Burial(method, BURIAL, only_if_pays=True).select(voters)
+        np.testing.assert_array_equal(chosen[clear], winner[clear][:, None] == np.arange(n), err_msg=name)
+        np.testing.assert_allclose(chosen_margin, margin, rtol=0, atol=1e-6, err_msg=name)
+    assert paid > 0  # not vacuous
+
+
+def test_burial_only_where_it_pays_is_a_block():
+    """It prints, needs what burial in both camps does, and takes a method of one winner,
+    as only there it is clear who has won."""
+    irv, borda = METHODS["irv"], METHODS["borda"]
+    pays = Burial(borda, 0.3, only_if_pays=True)
+    assert repr(pays) == "Burial(Highest(Tally(BordaCount())), share=0.3, only_if_pays=True)"
+    for block in (pays, Burial(irv, 0.3, poll=Highest(Tally(BordaCount()), n=2), tilt=(1, 0), only_if_pays=True)):
+        assert eval(repr(block)) == block
+    assert pays != Burial(borda, 0.3) and Burial(borda, 0.3, only_if_pays=False) == Burial(borda, 0.3)
+    assert pays.needs == Burial(borda, 0.3).needs and Burial(borda, 0, only_if_pays=True).needs == borda.needs
+    for method in (METHODS["fptp"] | irv, Highest(Tally(Plurality()), n=2)):
+        with pytest.raises(ValueError, match="Burial only_if_pays needs a method that elects one winner, not "):
+            Burial(method, 0.3, only_if_pays=True)
+    with pytest.raises(TypeError, match="Burial only_if_pays must be True or False, got 1"):
+        Burial(borda, 0.3, only_if_pays=1)
+
 # ---------------------------------------------------------------- All together
 
 
@@ -920,6 +1052,30 @@ def test_a_tilt_of_almost_0_is_the_strategy_itself(model):
         assert clear.mean() > 0.8, name
         np.testing.assert_array_equal(tilted[clear], winner[clear], err_msg=name)
         np.testing.assert_allclose(tilted_margin, margin, rtol=0, atol=1e-6, err_msg=name)
+
+
+@pytest.mark.parametrize("model", MODELS, ids=lambda m: m.distribution)
+def test_burial_only_where_it_pays_on_the_voters_of_a_model(model):
+    """On the ballots of the voter grid: a winner only changes from one frontrunner to the
+    other. Tilted by almost 0 it is the same, strip by strip; tilted to one side it still
+    only changes so. FPTP and the two-round system, which burial cannot move, stay."""
+    paid = {}
+    for name in ("fptp", "two_round", "borda", "score", "star", "mj"):
+        method = METHODS[name]
+        voters = regions.voters(method.needs | POLL.needs, MODEL_CANDIDATES, model, 24)
+        sincere, chosen = method.evaluate(voters)[0], POLL.select(voters)[0]
+        _, winner, margin = regions.winners(Burial(method, 0.5, only_if_pays=True), MODEL_CANDIDATES, model, 24)
+        _, untilted, _ = regions.winners(Burial(method, 0.5, tilt=(1e-9, 0), only_if_pays=True), MODEL_CANDIDATES,
+                                         model, 24)
+        _, tilted, _ = regions.winners(Burial(method, 0.5, tilt=(3, 0), only_if_pays=True), MODEL_CANDIDATES, model, 24)
+        clear = margin > 1e-5
+        np.testing.assert_array_equal(untilted[clear], winner[clear], err_msg=name)
+        for result in (winner, tilted):
+            changed = result != sincere
+            assert np.take_along_axis(chosen, sincere[..., None], -1)[changed].all(), name
+            assert np.take_along_axis(chosen, result[..., None], -1)[changed].all(), name
+        paid[name] = (winner != sincere).mean()
+    assert paid["fptp"] == paid["two_round"] == 0 < min(paid[name] for name in ("borda", "score", "star", "mj"))
 
 
 @pytest.mark.parametrize("model", MODELS, ids=lambda m: m.distribution)

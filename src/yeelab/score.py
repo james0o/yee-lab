@@ -764,11 +764,10 @@ def tabulate(table: BallotTable, kind: int, tie_weight: float = 0.0) -> np.ndarr
 
 
 @njit(cache=True, nogil=True, error_model="numpy")
-def _moved(start, codes, orders, weights, n, top, a, b, bury, compromise, tie_weight, first, stop, out):
+def _moved(start, codes, orders, weights, n, top, a, b, bury_a, bury_b, compromise, tie_weight, first, stop, out):
     """moved_comparisons() of the rectangles first <= k < stop into out (C * C, X * Y)."""
     scores, moved = np.empty(n, dtype=np.int64), np.empty(n, dtype=np.int64)
     positions, moved_positions = np.empty(n, dtype=np.int64), np.empty(n, dtype=np.int64)
-    kinds = (bury * (1 - compromise), (1 - bury) * compromise, bury * compromise)  # bury, compromise, both
     for k in range(first, stop):
         for row in range(out.shape[0]):
             out[row, k] = 0.0
@@ -786,6 +785,8 @@ def _moved(start, codes, orders, weights, n, top, a, b, bury, compromise, tie_we
             # a voter with a frontrunner first gives it the top score already: compromising
             # changes nothing there
             upper, lower = (a, b) if position_a < position_b else (b, a)
+            bury = bury_a if lower == a else bury_b
+            kinds = (bury * (1 - compromise), (1 - bury) * compromise, bury * compromise)  # bury, compromise, both
             for kind in range(3):
                 share = kinds[kind]
                 if share == 0:
@@ -820,7 +821,7 @@ def _moved(start, codes, orders, weights, n, top, a, b, bury, compromise, tie_we
                             out[e * n + c, k] -= change
 
 
-def moved_comparisons(table: BallotTable, a: int, b: int, bury: float, compromise: float,
+def moved_comparisons(table: BallotTable, a: int, b: int, bury: float | tuple[float, float], compromise: float,
                       tie_weight: float = 0.0) -> np.ndarray:
     """How much the score comparisons of a table by order move, (C, C, X, Y) float32,
     where `bury` of the voters bury and `compromise` of them compromise against the
@@ -830,14 +831,17 @@ def moved_comparisons(table: BallotTable, a: int, b: int, bury: float, compromis
     of the voters do both. Only the comparisons of a or b with another candidate move. The
     comparisons do not add up over the strategies like the scores: a voter who does both
     compares the two frontrunners as neither change alone would, so each kind of voter is
-    counted on its own."""
+    counted on its own. Two numbers as `bury` are the shares of the voters who rank a lower
+    that bury a, and of those who rank b lower that bury b."""
     if not table.by_order:
         raise ValueError("the comparisons of strategic voters need a ballot table by order")
     n = table.candidates
     cells = table.shape[0] * table.shape[1]
+    bury_a, bury_b = bury if isinstance(bury, tuple) else (bury, bury)
     out = np.empty((n * n, cells), dtype=np.float32)
     threads.in_chunks(lambda first, stop: _moved(table.start, table.codes, table.orders, table.weights, n, table.top,
-                                             a, b, float(bury), float(compromise), float(tie_weight), first, stop, out),
+                                             a, b, float(bury_a), float(bury_b), float(compromise), float(tie_weight),
+                                             first, stop, out),
                       cells, CELLS)
     return out.reshape((n, n) + table.shape)
 
