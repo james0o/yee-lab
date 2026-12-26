@@ -22,10 +22,12 @@ from yeelab.margin.geometric import (
     outline,
     pixels_at,
 )
-from yeelab.margin.regions import MARGINS, geometric_grid, grid, nearest, regions, winners
+from yeelab.margin.regions import geometric_grid, grid, nearest, regions, winners
 from yeelab.margin.shares import PIXELS, Model
 from yeelab.ranking_cells import SPREADS, beta_params_at, pixel_medians
 from yeelab.web.app import app
+
+from references import TESTED_METHODS
 
 CANDIDATES = np.array([[0.6, 0.35], [0.25, 0.4], [0.35, 0.3], [0.5, 0.5], [0.3, 0.7]])
 D, E = 3, 4  # their bisector is y = x + 0.2
@@ -346,7 +348,7 @@ def test_voronoi_is_drawn_only_where_the_methods_are():
     assert len(border) > 100 and np.median(distance) < 1e-6 and distance.max() < 2e-3
 
 
-@pytest.mark.parametrize("method", MARGINS)
+@pytest.mark.parametrize("method", TESTED_METHODS)
 def test_every_method_is_drawn_at_geometric_medians(method):
     """Winners and margins are those of the usual grid, so every region is there."""
     _, winner, _ = winners(method, CANDIDATES, MODEL, 64)

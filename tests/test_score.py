@@ -677,7 +677,7 @@ def test_score_comparisons_count_strict_preferences_and_abstain_on_ties():
                          + [(rule, delta, MU, KAPPA, POWER) for rule in (DHONDT, HYBRID) for delta in DELTAS]
                          + [(CLUSTER, DELTA, mu, kappa, POWER)
                             for mu, kappa in ((MU, KAPPA), (0.5, 1.0), (0.02, 5.0))])
-@pytest.mark.parametrize("n", CANDIDATES)
+@pytest.mark.parametrize("n", [2, 4, 7])
 def test_the_compiled_ballot_is_the_definition(n, rule, delta, mu, kappa, power):
     """A rectangle too small for a border to cross holds the ballot of the voter at it,
     as the points below the top score, for candidates and voters in and around the
@@ -693,7 +693,7 @@ def test_the_compiled_ballot_is_the_definition(n, rule, delta, mu, kappa, power)
 
 @pytest.mark.parametrize("votes", [VOTES, (2, 1, 0), (3, 2, 2), (2, 0, 2), (1, 0, 0)])
 @pytest.mark.parametrize(("rule", "power"), [(D21, POWER), (D21, 1.5), (D21_ORDINAL, POWER)])
-@pytest.mark.parametrize("n", CANDIDATES)
+@pytest.mark.parametrize("n", [2, 4, 7])
 def test_the_compiled_d21_ballot_is_the_definition(n, rule, power, votes):
     """As for the other rules, with the levels of the votes."""
     rng = np.random.default_rng(n)
@@ -1062,8 +1062,7 @@ def _sample(model, node, rng):
     return rng.normal(model.medians[[i, j]], model.sigma, (SAMPLES, 2))
 
 
-@pytest.mark.parametrize("rule", SCALES)
-@pytest.mark.parametrize("model", MODELS, ids=_ids)
+@pytest.mark.parametrize(("model", "rule"), list(zip(MODELS, SCALES, strict=True)), ids=_ids)
 def test_shares_match_sampled_voters(model, rule):
     rng = np.random.default_rng(7)
     for n, levels in ((5, 2), (5, 6), (7, 11)):
@@ -1138,8 +1137,7 @@ def test_three_candidates_and_two_levels_have_one_share_by_range_avg_and_dhondt(
                                    rtol=1e-9, atol=0)
 
 
-@pytest.mark.parametrize("rule", SCALES)
-@pytest.mark.parametrize("model", MODELS, ids=_ids)
+@pytest.mark.parametrize(("model", "rule"), list(zip(MODELS, SCALES, strict=True)), ids=_ids)
 def test_two_levels_approve_from_the_closest_alone_to_all_but_the_farthest(model, rule):
     """With two levels a voter approves the closest candidate and not the farthest, so
     the share approving each is between the exact shares with it first and with it

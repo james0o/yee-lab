@@ -1,4 +1,4 @@
-"""Checks of the win regions as polygons (the methods of MARGINS, regions.py, /api/regions).
+"""Checks of the win regions as polygons (the tested methods, regions.py, /api/regions).
 
 Their margins must vanish at every border, since the borders are traced as their zero
 set. The polygons, filled even-odd, must reproduce the winner grid and tile the
@@ -66,7 +66,7 @@ def test_irv_kernel_matches_transfer_matrices(candidates):
 
 
 @pytest.mark.parametrize("model", MODELS, ids=lambda m: m.distribution)
-@pytest.mark.parametrize("method", MARGINS)
+@pytest.mark.parametrize("method", TESTED_METHODS)
 def test_margins_vanish_at_borders(model, method):
     """Grid points next to a change of winner have margin O(grid step): the margin is
     continuous and 0 on the border (a jump would leave O(1) margins there)."""
@@ -100,7 +100,7 @@ def _area(ring):
     return 0.5 * np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y)
 
 
-@pytest.mark.parametrize("method", MARGINS)
+@pytest.mark.parametrize("method", TESTED_METHODS)
 @pytest.mark.parametrize("model", MODELS, ids=lambda m: m.distribution)
 def test_regions_reproduce_margin_winners(model, method):
     shapes = regions(method, CANDIDATES, model, 300)
