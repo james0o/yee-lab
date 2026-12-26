@@ -13,7 +13,9 @@ Each strategy is a block that wraps a method:
 
 Burial(method, share, only_if_pays=True) buries only where that pays: only the voters who
 rank the losing frontrunner higher bury the winning one, and only at the points where
-theirs then wins; everywhere else no one buries.
+theirs then wins; everywhere else no one buries. With answered=True the camp of the
+winning one answers by burying back where that keeps its win, so burial pays only where
+no such answer does.
 
 The others vote sincerely, and share 0 is the method itself. The strategies combine:
 Bullet(Burial(Compromise(method, y), q), b) is the method where b of the voters bullet
@@ -504,14 +506,27 @@ class Burial(_Frontrunners):
     between the two they can swap: in a strip on each side of it wins the one who loses
     there without burial. The method must elect one winner, and is evaluated without
     burial and again with it where a frontrunner wins; the margin is there the smaller of
-    the two, 0 also where burial starts to pay."""
+    the two, 0 also where burial starts to pay.
+
+    With `answered` too, the camp of the winner answers where it would lose: `share` of it
+    bury the other frontrunner back if theirs then wins after all, with both camps
+    burying. There burial does not pay, and no one buries. Where the answer would leave
+    the other one the winner, or elect a third candidate, it is not given, and burial pays
+    as before. So where each of the two wins by burying alone, the one who wins with both
+    camps burying does, on both sides of the border without burial, and they swap only
+    where that elects a third candidate. The method is evaluated with both camps burying
+    too, and with one of them where that matters (_answered)."""
 
     only_if_pays: bool = field(default=False, kw_only=True)
+    answered: bool = field(default=False, kw_only=True)
 
     def __post_init__(self):
         super().__post_init__()
-        if not isinstance(self.only_if_pays, bool):
-            raise TypeError(f"Burial only_if_pays must be True or False, got {self.only_if_pays!r}")
+        for option in ("only_if_pays", "answered"):
+            if not isinstance(getattr(self, option), bool):
+                raise TypeError(f"Burial {option} must be True or False, got {getattr(self, option)!r}")
+        if self.answered and not self.only_if_pays:
+            raise ValueError("Burial answered needs only_if_pays=True: otherwise both camps bury everywhere")
         if self.only_if_pays and self.method.seats != 1:
             raise ValueError(f"Burial only_if_pays needs a method that elects one winner, not {self.method!r}")
 
@@ -534,6 +549,8 @@ class Burial(_Frontrunners):
     def _decided(self, voters: Voters, a: int, b: int, decide) -> Result:
         if not self.only_if_pays:
             return super()._decided(voters, a, b, decide)
+        if self.answered:
+            return self._answered(voters, a, b, decide)
         first, margin = (np.array(part) for part in decide(voters))
         won = {c: _wins(first, c) for c in (a, b)}
         for camp, winner in ((a, b), (b, a)):
@@ -547,8 +564,47 @@ class Burial(_Frontrunners):
             margin[points] = np.minimum(margin[points], buried_margin)
         return first, margin
 
+    def _answered(self, voters: Voters, a: int, b: int, decide) -> Result:
+        """_decided() where the camp of the winner answers. The frontrunner who wins without
+        burial also wins if it does with both camps burying. If not, the other one wins if
+        it does with its camp burying alone.
+
+        The winner stays as long as none of the results it follows from changes: the margin
+        is the smallest of theirs. There is a second reason where each frontrunner wins with
+        its camp burying alone, and one of them with both: that one wins, whichever of the
+        two does without burial. There the smallest margin of the three burials will do too,
+        and the margin is the larger of the two. The first alone is 0 along the border
+        without burial, where the winner may not change, and next to the border drawn that
+        would place it up to a grid step off."""
+        first, margin = (np.array(part) for part in decide(voters))
+        led = _wins(first, a) | _wins(first, b)
+        if not led.any():
+            return first, margin
+        points, voters = np.flatnonzero(led), voters.at(led)
+        both, both_margin = decide(self.vote(voters, a, b))
+        kept = np.where(_wins(first[points], a), _wins(both, a), _wins(both, b))
+        # where the winner keeps its win, one camp burying alone can only enlarge the margin
+        unsettled = ~kept | (margin[points] < both_margin)
+        margin[points] = np.minimum(margin[points], both_margin)
+        if not unsettled.any():
+            return first, margin
+        points, voters, kept = points[unsettled], voters.at(unsettled), kept[unsettled]
+        both, both_margin = both[unsettled], both_margin[unsettled]
+        contested, contested_margin = _wins(both, a) | _wins(both, b), both_margin
+        won = {c: _wins(first[points], c) for c in (a, b)}
+        for camp, winner in ((a, b), (b, a)):
+            buried, buried_margin = decide(burying(voters, self.share, a, b, self.tilt, camp))
+            alone, lost = _wins(buried, camp), won[winner] & ~kept
+            margin[points[lost]] = np.minimum(margin[points[lost]], buried_margin[lost])
+            first[points[lost & alone]] = buried[lost & alone]
+            contested, contested_margin = contested & alone, np.minimum(contested_margin, buried_margin)
+        at = points[contested]
+        margin[at] = np.maximum(margin[at], contested_margin[contested])
+        return first, margin
+
     def _options_repr(self) -> str:
-        return super()._options_repr() + (", only_if_pays=True" if self.only_if_pays else "")
+        return (super()._options_repr() + (", only_if_pays=True" if self.only_if_pays else "")
+                + (", answered=True" if self.answered else ""))
 
 
 def _wins(result: np.ndarray, c: int) -> np.ndarray:

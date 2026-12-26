@@ -696,13 +696,60 @@ def test_burial_only_where_it_pays(profile):
     assert paid > 0  # not vacuous
 
 
+def test_burial_answered_by_the_camp_of_the_winner(profile):
+    """By its definition, point by point: the frontrunner who loses without burial wins
+    where it does with its camp burying alone, unless the other one does with both burying.
+    The margin is the smallest of the results that follows from; or, if that is larger, of
+    the three burials where each camp wins alone and one of them with both."""
+    rankings, probs = profile
+    voters, n = _strategy_shares(rankings, probs), rankings.shape[1]
+    pairs, gap = _pairs(voters)
+    paid = upheld = 0
+    for name, method in TESTED_METHODS.items():
+        strategic = Burial(method, BURIAL, only_if_pays=True, answered=True)
+        winner, margin = strategic.evaluate(voters)
+        sincere, sincere_margin = method.evaluate(voters)
+        both, both_margin = Burial(method, BURIAL).evaluate(voters)  # the poll's gap too
+        expected, expected_margin = sincere.copy(), np.minimum(sincere_margin, gap)
+        for pair in np.unique(pairs):
+            a, b = np.flatnonzero((pair >> np.arange(n)) & 1)
+            at = (pairs == pair) & np.isin(sincere, (a, b))
+            if not at.any():
+                continue
+            alone_a, margin_a = method.evaluate(_buried_by(voters.at(at), BURIAL, a, b, a))
+            alone_b, margin_b = method.evaluate(_buried_by(voters.at(at), BURIAL, a, b, b))
+            wins, loses = sincere[at], a + b - sincere[at]
+            falls = both[at] != wins
+            pays = np.where(loses == a, alone_a == a, alone_b == b)
+            expected[at] = np.where(falls & pays, loses, wins)
+            follows = np.minimum(expected_margin[at], both_margin[at])
+            follows = np.where(falls, np.minimum(follows, np.where(loses == a, margin_a, margin_b)), follows)
+            contested = (alone_a == a) & (alone_b == b) & np.isin(both[at], (a, b))
+            burials = np.minimum(both_margin[at], np.minimum(margin_a, margin_b))
+            expected_margin[at] = np.where(contested, np.maximum(follows, burials), follows)
+            upheld += (pays & ~falls).sum()
+        clear = expected_margin > TOLERANCE
+        assert clear.mean() > 0.3, name  # not vacuous
+        np.testing.assert_array_equal(winner[clear], expected[clear], err_msg=name)
+        np.testing.assert_allclose(margin, expected_margin, rtol=0, atol=1e-5, err_msg=name)
+        paid += (winner != sincere).sum()
+        chosen, chosen_margin = strategic.select(voters)
+        np.testing.assert_array_equal(chosen[clear], winner[clear][:, None] == np.arange(n), err_msg=name)
+        np.testing.assert_allclose(chosen_margin, margin, rtol=0, atol=1e-6, err_msg=name)
+    assert paid > 0 and upheld > 0  # not vacuous
+
+
 def test_burial_only_where_it_pays_is_a_block():
     """It prints, needs what burial in both camps does, and takes a method of one winner,
     as only there it is clear who has won."""
     irv, borda = METHODS["irv"], METHODS["borda"]
     pays = Burial(borda, 0.3, only_if_pays=True)
     assert repr(pays) == "Burial(Highest(Tally(BordaCount())), share=0.3, only_if_pays=True)"
-    for block in (pays, Burial(irv, 0.3, poll=Highest(Tally(BordaCount()), n=2), tilt=(1, 0), only_if_pays=True)):
+    answered = Burial(borda, 0.3, only_if_pays=True, answered=True)
+    assert repr(answered) == "Burial(Highest(Tally(BordaCount())), share=0.3, only_if_pays=True, answered=True)"
+    assert answered != pays and answered.needs == pays.needs
+    for block in (pays, answered,
+                  Burial(irv, 0.3, poll=Highest(Tally(BordaCount()), n=2), tilt=(1, 0), only_if_pays=True)):
         assert eval(repr(block)) == block
     assert pays != Burial(borda, 0.3) and Burial(borda, 0.3, only_if_pays=False) == Burial(borda, 0.3)
     assert pays.needs == Burial(borda, 0.3).needs and Burial(borda, 0, only_if_pays=True).needs == borda.needs
@@ -711,6 +758,10 @@ def test_burial_only_where_it_pays_is_a_block():
             Burial(method, 0.3, only_if_pays=True)
     with pytest.raises(TypeError, match="Burial only_if_pays must be True or False, got 1"):
         Burial(borda, 0.3, only_if_pays=1)
+    with pytest.raises(TypeError, match="Burial answered must be True or False, got None"):
+        Burial(borda, 0.3, only_if_pays=True, answered=None)
+    with pytest.raises(ValueError, match="Burial answered needs only_if_pays=True"):
+        Burial(borda, 0.3, answered=True)
 
 # ---------------------------------------------------------------- All together
 
@@ -1058,7 +1109,9 @@ def test_a_tilt_of_almost_0_is_the_strategy_itself(model):
 def test_burial_only_where_it_pays_on_the_voters_of_a_model(model):
     """On the ballots of the voter grid: a winner only changes from one frontrunner to the
     other. Tilted by almost 0 it is the same, strip by strip; tilted to one side it still
-    only changes so. FPTP and the two-round system, which burial cannot move, stay."""
+    only changes so. FPTP and the two-round system, which burial cannot move, stay. Where
+    the camp of the winner answers, burial pays at fewer points, and only where it does
+    without the answer."""
     paid = {}
     for name in ("fptp", "two_round", "borda", "score", "star", "mj"):
         method = METHODS[name]
@@ -1075,6 +1128,11 @@ def test_burial_only_where_it_pays_on_the_voters_of_a_model(model):
             assert np.take_along_axis(chosen, sincere[..., None], -1)[changed].all(), name
             assert np.take_along_axis(chosen, result[..., None], -1)[changed].all(), name
         paid[name] = (winner != sincere).mean()
+        _, answered, _ = regions.winners(Burial(method, 0.5, only_if_pays=True, answered=True), MODEL_CANDIDATES,
+                                         model, 24)
+        still = answered != sincere
+        np.testing.assert_array_equal(answered[still], winner[still], err_msg=name)
+        assert still.mean() < paid[name] or paid[name] == 0, name
     assert paid["fptp"] == paid["two_round"] == 0 < min(paid[name] for name in ("borda", "score", "star", "mj"))
 
 
