@@ -747,6 +747,31 @@ def test_api_tilts_every_strategy_to_the_left():
         assert client.post("/api/regions", json=request).status_code == 422, tilt
 
 
+def test_api_buries_where_the_buttons_say():
+    """Each burial rule draws the regions of the method built with its options, in both camps
+    without one; it changes nothing without burying voters, and no other rule is taken."""
+    client = TestClient(app)
+
+    def shapes(**settings):
+        request = {"candidates": CANDIDATES.tolist(), "method": "score", "grid": 32, **settings}
+        response = client.post("/api/regions", json=request)
+        assert response.status_code == 200
+        return response.json()["regions"]
+
+    config = client.get("/api/config").json()
+    options = {"both": {}, "pays": {"only_if_pays": True}, "answered": {"only_if_pays": True, "answered": True}}
+    assert [rule["name"] for rule in config["burial_rules"]] == list(options) and config["burial_rule"] == "both"
+    assert all({"label", "phrase", "description"} <= rule.keys() for rule in config["burial_rules"])
+    drawn = {rule: shapes(burial=0.5, bullet=0.2, burial_rule=rule) for rule in options}
+    for rule, built in options.items():
+        method = Bullet(Burial(METHODS["score"], 0.5, **built), 0.2)
+        assert drawn[rule] == json.loads(json.dumps(regions(method, CANDIDATES.tolist(), MODELS[0], 32))), rule
+        assert shapes(burial_rule=rule) == shapes(), rule
+    assert drawn["both"] != drawn["pays"] != drawn["answered"] != drawn["both"] == shapes(burial=0.5, bullet=0.2)
+    request = {"candidates": CANDIDATES.tolist(), "method": "score", "burial": 0.5, "burial_rule": "never"}
+    assert client.post("/api/regions", json=request).status_code == 422
+
+
 def test_api_builds_the_trimmed_mean_from_the_trim_slider():
     """The trimmed mean takes the trim slider, and the score sliders like Score: 0 is
     Score and 50 majority judgment, on the same ballot. Strategic voters vote in it."""
@@ -782,28 +807,34 @@ def test_api_builds_the_trimmed_mean_from_the_trim_slider():
 def test_api_gives_the_winners_of_a_pixel_by_trim():
     """Each row of TRIM_ROWS at every trim, the trimmed mean of the Score ballot counted in
     2, 3 or 6 categories, at 50 its median, for the voters of one median, sincere or
-    strategic: the winner each method has there when it is evaluated alone."""
+    strategic: the winner each method has there when it is evaluated alone. The voters are
+    moved once for all of them, also where burial pays for some of them only."""
     from yeelab.margin.regions import voters
     from yeelab.web.app import TRIM_ROWS, TRIMS, strategic
 
     client = TestClient(app)
-    median = [0.772, 0.552]
-    request = {"candidates": CANDIDATES.tolist(), "median": median, "power": 1.5}
-    for shares in ({}, {"burial": 0.3}):
-        answer = client.post("/api/trims", json={**request, **shares})
+    median, contested = [0.772, 0.552], [0.437, 0.366]
+    request = {"candidates": CANDIDATES.tolist(), "power": 1.5}
+    shown = []
+    for median, shares, rule in ((median, {}, "both"), (median, {"burial": 0.3}, "both"),
+                                 (contested, {"burial": 0.3}, "both"), (contested, {"burial": 0.3}, "pays"),
+                                 (contested, {"burial": 0.3}, "answered")):
+        answer = client.post("/api/trims", json={**request, "median": median, "burial_rule": rule, **shares})
         assert answer.status_code == 200
         answer = answer.json()
         assert answer["trims"] == list(TRIMS) == list(range(51))
         assert [(row["name"], row["levels"]) for row in answer["rows"]] == list(TRIM_ROWS)
+        shown.append([row["winners"] for row in answer["rows"]])
         ballots = (Coarse(Score(6, power=1.5, fixed=True), levels=2),
                    Coarse(Score(6, power=1.5, fixed=True), levels=3),
                    Score(6, power=1.5))
         for row, ballot in zip(answer["rows"], ballots):
             for trim in (0, 10, 25, 49, 50):
                 method = Highest(Tally(ballot, trim=trim) if trim < 50 else Tally(ballot, statistic="median"))
-                method = strategic(method, shares, 0.0)
+                method = strategic(method, shares, 0.0, rule)
                 winner = method.evaluate(voters(method.needs, CANDIDATES.tolist(), MODELS[0], medians=median))[0]
-                assert row["winners"][trim] == winner[0, 1], (row["name"], trim, shares)
+                assert row["winners"][trim] == winner[0, 1], (row["name"], trim, shares, rule)
+    assert shown[2] != shown[3] != shown[4] != shown[2]  # not vacuous
     assert client.post("/api/trims", json={**request, "median": [1.2, 0.5]}).status_code == 422
 
 

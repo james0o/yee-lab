@@ -62,7 +62,10 @@ Then open http://127.0.0.1:8000. [yeelab/web/app.py](src/yeelab/web/app.py) serv
 - **Runoff tie weight** (STAR and other methods using score comparisons): how much a voter who gave two runoff candidates the same score counts by their ordinal preference, from 0 (STAR abstention, the default) to 1 (ordinary pairwise runoff).
 - **Bullet voters**, **Burying voters** and **Compromising voters:** the share of the voters who vote strategically, all 0 (every voter sincere) at first ([docs/math.pdf](docs/math.pdf), chapter "Strategic voting"). The frontrunners are the two candidates with the most first choices.
   - **Bullet voters** rank their first choice first and all other candidates equal below it.
-  - **Burying voters**, a share of the others, rank last the frontrunner they like less (on a score ballot: 0).
+  - **Burying voters**, a share of the others, rank last the frontrunner they like less (on a score ballot: 0). The buttons below the slider say where:
+    - **Both camps** (the default): the voters of both frontrunners, everywhere, also where that elects a third candidate they like less.
+    - **Only if it pays:** only the voters of the losing frontrunner, and only where theirs then wins.
+    - **Answered:** the same, but the voters of the winning one bury back where that keeps its win, so burial pays only where no such answer helps.
   - **Compromising voters**, a share of the others, rank first the frontrunner they like more if neither is their first choice (on a score ballot: the top score). Some voters bury and compromise both.
   - **More strategic to the left:** the shares above are those at the centre; left of it more voters vote strategically, right of it fewer. 0 is the same share everywhere.
 - **Voters:** Beta, or normal for the original Yee model.
@@ -139,6 +142,8 @@ Burial(borda, share=0.3)                  # Borda where 30% of the voters bury a
 Compromise(fptp, share=0.3)               # FPTP where 30% of the voters compromise on a frontrunner
 Bullet(Burial(Compromise(borda, share=0.4), share=0.2), share=0.3)  
 # 30% bullet vote; of the others 20% bury, 40% compromise
+Burial(borda, share=0.3, only_if_pays=True)                 # only where it pays
+Burial(borda, share=0.3, only_if_pays=True, answered=True)  # and the winner's voters cannot keep its win by burying back
 Burial(borda, share=0.3, tilt=(-2, 0))    # 30% at the centre bury, more to the left, fewer to the right
 ```
 
