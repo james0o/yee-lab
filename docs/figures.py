@@ -23,9 +23,10 @@ from scipy.stats import beta as beta_dist
 
 from yeelab import normal, ranking_cells
 from yeelab.build import (PAIRWISE, Bullet, Burial, Compromise, Graded, Highest, Score, ScoreAvg, ScoreCluster,
-                          ScoreDH, Scored, ScoreHybrid, Tally, Voters, Winner)
+                          ScoreDH, Scored, ScoreHybrid, Tally, Voters, Winner, own_poll)
 from yeelab.build.judgment import majority_grades, majority_totals
 from yeelab.build.methods import METHODS as BUILD_METHODS
+from yeelab.build.strategic import POLL
 from yeelab.margin.geometric import geometric_median_at, geometric_medians
 from yeelab.margin.metrics import FOCUS_REACH, convex_hull, focus_outline, hull_distance
 from yeelab.margin.regions import MARGINS, grid, nearest, regions, winners
@@ -1293,6 +1294,44 @@ def burial():
         print(f"burial, {name}: sincere dark horse {sincere_dark:.3f}; " + "; ".join(parts))
 
 
+BURIAL_RULES = [("Both camps", {}), ("Only if it pays", {"only_if_pays": True}),
+                ("Answered", {"only_if_pays": True, "answered": True})]
+
+
+def burial_rules():
+    """Borda, Nanson and Score where half of the voters bury (the voters of the UI): both
+    camps everywhere, only where it pays, and only where it pays and the winner's camp has
+    no answer. For every method and either poll, the first choices and the method's own
+    count, the part of the square where the sincere winner is neither frontrunner, where
+    each rule gives the pixel another winner, and a dark horse."""
+    rows = [("Borda", BUILD_METHODS["borda"]), ("Nanson", BUILD_METHODS["nanson"]), ("Score", BUILD_METHODS["score"])]
+    fig, axes = plt.subplots(len(rows), len(BURIAL_RULES), figsize=(10, 10.2), layout="constrained")
+    for row, (label, method) in enumerate(rows):
+        for col, (rule, options) in enumerate(BURIAL_RULES):
+            show(axes[row, col], Burial(method, 0.5, **options), UI_MODEL, f"{label}, {rule[0].lower() + rule[1:]}")
+    _save_figure(fig, "burial_rules")
+    plt.close(fig)
+    for name, method in BUILD_METHODS.items():
+        if name in UNSUPPORTED["burial"]:
+            continue
+        sincere = winners(method, CANDIDATES, UI_MODEL, FINAL_GRID)[1][1:-1, 1:-1]
+        for poll_name, poll in (("first choices", POLL), ("own count", own_poll(method))):
+            frontrunners = poll.select(voters_at(poll.needs, CANDIDATES, UI_MODEL, FINAL_GRID))[0][1:-1, 1:-1]
+
+            def dark(winner):
+                """Where the winner is neither frontrunner."""
+                named = np.take_along_axis(frontrunners, np.maximum(winner, 0)[..., None], axis=-1)[..., 0]
+                return ((winner != CYCLE) & ~named).mean()
+
+            parts = []
+            for rule, options in BURIAL_RULES:
+                winner = winners(Burial(method, 0.5, poll=poll, **options), CANDIDATES, UI_MODEL, FINAL_GRID)[1]
+                winner = winner[1:-1, 1:-1]
+                parts.append(f"{rule}: another winner {(winner != sincere).mean():.4f}, dark horse {dark(winner):.4f}")
+            print(f"burial rules, {name}, poll by {poll_name}: sincere dark horse {dark(sincere):.4f}; "
+                  + "; ".join(parts), flush=True)
+
+
 def compromise():
     """FPTP, Borda and Score where none, half and all of the voters compromise (the voters
     of the UI), and for every method the part of the square where compromising voters
@@ -1385,5 +1424,6 @@ if __name__ == "__main__":
     majority_judgment()
     bullet()
     burial()
+    burial_rules()
     compromise()
     tilt()

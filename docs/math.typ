@@ -58,6 +58,8 @@ package `src/yeelab/`):
   [score levels (UI)], [$L$], [_Score categories_, `SCORE_LEVELS` (`web/app.py`)], [6],
   [power of the score ballot (UI)], [$p$], [_Score power p_, `SCORE_POWER` (`build/methods.py`)], [1.5],
   [bullet, burying, compromising voters (UI)], [$b$, $q$, $y$], [_Bullet voters_, _Burying voters_, _Compromising voters_ (`web/app.py`)], [0, 0, 0],
+  [where burying voters bury (UI)], [], [_Burial_, `BURIAL_RULE` (`web/app.py`)], [_Both camps_],
+  [poll that names the frontrunners (UI)], [], [_Frontrunners_, `FRONTRUNNERS` (`web/app.py`)], [_First choices_],
   [voter grid of the score shares], [$K$], [`GRID_CELLS`, `GRID_SUB` (`margin/shares.py`)], [256, 8],
   [contour grid per axis (UI)], [$G$], [`DRAG_GRID` / `FINAL_GRID` (`web/app.py`)], [160 / 320],
   table.hline(),
@@ -1832,6 +1834,8 @@ whatever the other does. A voter who bullet votes would gain nothing by either: 
 ballot ranks the frontrunner they like less among the last already, and their first
 choice alone first. The web UI has a slider for each, _Bullet voters_ for $b$, _Burying
 voters_ for $q$ and _Compromising voters_ for $y$, all at 0 at first: every voter sincere.
+Two rows of buttons choose where the burying voters bury, _Burial_ (@sec-burial-pays), and
+which poll names the frontrunners, _Frontrunners_ (@sec-own-poll).
 _More strategic to the left_ tilts all three (@sec-tilt).
 
 Bullet voting depends on the voter alone, so its shares are as smooth in the median as
@@ -1953,7 +1957,8 @@ of every bullet voter of their members.
 
 *The ballot.* Burial needs a rival to bury. At every pixel a poll names two
 frontrunners, by default the two with the most first choices,
-`Highest(Tally(Plurality()), n=2)`, the same for every method. A burying voter ranks the
+`Highest(Tally(Plurality()), n=2)`, the same for every method; @sec-own-poll takes the
+method's own count instead. A burying voter ranks the
 one of them they like less last, and on a score ballot gives it 0; the rest of the
 ballot stays as it is. No one buries their first choice, so the first choices do not
 change, and neither does the head-to-head of the two frontrunners: whoever ranks $a$
@@ -2026,6 +2031,116 @@ burying voters. The part of the square with another winner than with sincere vot
   table.hline(),
 ))
 
+== Burial only where it pays (`only_if_pays=`, `answered=`) <sec-burial-pays>
+
+*The rule.* So far the voters bury at every pixel and in both camps, also where that
+elects a third candidate they like less than the frontrunner they buried.
+`Burial(method, q, only_if_pays=True)` buries only where that pays. Let $w$ be the winner
+without burial. If $w$ is a frontrunner, let $l$ be the other one, and the camp of each
+the voters who rank it above the other. Of the camp of $l$, $q$ bury $w$, and the camp of
+$w$ does nothing. If $l$ then wins, it is the winner of the pixel. Otherwise no one buries
+there and $w$ stays: where $w$ wins all the same, where a third candidate would win, and
+where $w$ is no frontrunner to begin with. The shares move as in @sec-burial, but only by
+the ballots of one camp: of the scores only $u_w + q t_(w l)$, and of the rankings only
+those with $l$ above $w$ come twice. The method must elect one winner.
+
+*Swaps.* On the border between two frontrunners they tie, and a little to either side the
+camp of the loser is strong enough to turn the result. So in a strip along the border the
+two swap: on each side wins the one who loses there without burial. The strip is wide for
+the methods that add up points. With Score and $q = 0.5$ the winner changes on 31% of the
+square, against 6.3% where both camps bury everywhere and mostly cancel each other out
+(@fig-burial-rules). That is not a fault of the method but of the assumption that the camp of
+the winner looks on.
+
+*The answer.* With `answered=True` it does not. Let $a$ and $b$ be the frontrunners and
+$W_a$, $W_b$ and $W_(a b)$ the winners where $q$ of the camp of $a$, of that of $b$ and
+of both bury. The camp of $w$ answers a burial that pays by burying $l$ back, if that
+keeps its win:
+
+$ "winner" = cases(
+    l & "if" W_l = l "and" W_(a b) != w",",
+    w & "otherwise.") $ <eq-answered>
+
+Without the answer only $W_l = l$ counts. Where the answer keeps the win of $w$, burial
+does not pay, and no one buries. Where it would leave $l$ the winner or elect a third
+candidate, it is not given. Where each frontrunner wins if its camp buries alone, and one
+of them if both do, that one wins on both sides of the border without burial: the swaps
+are gone. They stay only where both camps burying elects a third candidate. The model stops
+there: no one answers the answer.
+
+*Margins.* Let $mu$, $mu_a$, $mu_b$ and $mu_(a b)$ be the margins of the method for the
+same voters as $w$, $W_a$, $W_b$ and $W_(a b)$. Without the answer the margin is
+$min(mu, mu_l)$ where $w$ is a frontrunner, and $mu$ elsewhere. With it, the winner stays
+as long as none of the results it follows from changes, which gives the smallest of $mu$,
+$mu_(a b)$ and, where $W_(a b) != w$, $mu_l$. That is $0$ along the whole border without
+burial, also where @eq-answered elects the same candidate on both sides. No border is
+drawn there, but close to one that is, the traced curve would be up to a grid step off.
+There is a second reason for the winner, though: where $W_a = a$, $W_b = b$ and $W_(a b)$
+is one of them, it wins whoever $w$ is, so the smallest margin of the three burials will
+do as well. The winner changes only where both reasons fail, and the margin is the larger
+one:
+
+$ mu_"answered" = max(min(mu, mu_(a b), mu_l), min(mu_a, mu_b, mu_(a b))) quad
+  "where" W_a = a, W_b = b, W_(a b) in {a, b}, $
+
+with $mu_l$ left out where $W_(a b) = w$. The gap of the poll is a gap as before.
+
+#figure(
+  image("figures/burial_rules.png", width: 100%),
+  caption: [Borda count, Nanson and Score (six levels, $p = 1.5$) with half the voters
+    burying: both camps at every pixel, only where it pays, and only where it pays and the
+    winner's camp has no answer (candidates A–E, Beta voters, `rms`, $D = 0.2$). In the
+    middle column the frontrunners swap along their borders.],
+) <fig-burial-rules>
+
+*Where burial can pay.* Never under some methods, because the head-to-head of the two
+frontrunners stays:
+
+- *FPTP and the two-round system* do not change at all (@sec-burial).
+- *IRV.* A burying ballot reaches $w$ only once $l$ is out. As long as $l$ stands, every
+  tally is that without burial, so if $l$ wins with burial, it wins without.
+- *The Condorcet winner.* $l$ would have to beat $w$, whom it does not beat without burial.
+- *KOTH*, with the poll of first choices: it elects the FPTP winner or a candidate who beats
+  it. The FPTP winner is a frontrunner, and burial changes neither who it is nor whether
+  the other one beats it.
+
+The methods that elect the Condorcet winner where there is one can only be turned through a
+cycle: the camp of $l$ must make $w$ lose to a third candidate. That works at few pixels, and
+then the answer hardly ever helps. Score, majority judgment and Borda count take points
+from $w$ directly, and there the answer takes most of it back. The part of the square with
+another winner than with sincere voters, at $q = 0.5$:
+
+#align(center, table(
+  columns: 4,
+  align: (left, right, right, right),
+  stroke: none,
+  table.hline(),
+  [method], [both camps], [only if it pays], [answered],
+  table.hline(stroke: 0.5pt),
+  [FPTP, Two-round], [0], [0], [0],
+  [IRV], [1.4%], [0], [0],
+  [KOTH], [3.4%], [0], [0],
+  [Condorcet], [5.9%], [0], [0],
+  [Baldwin, Nanson, Schulze, Minimax], [5.5–5.6%], [0.6–1.0%], [0.6–1.0%],
+  [Black], [5.9%], [1.5%], [1.5%],
+  [DAC], [6.2%], [5.1%], [5.0%],
+  [STAR], [3.7%], [4.5%], [1.2%],
+  [Majority judgment], [5.0%], [13%], [3.4%],
+  [Score], [6.3%], [31%], [5.0%],
+  [Borda], [17%], [38%], [11%],
+  table.hline(),
+))
+
+No dark horse gains by burial that pays: a third candidate wins only where it wins without
+burial.
+
+*Cost.* The method runs once more without burial and again for each camp. On the grid of a
+drag that takes about 1.4 to 1.7 times as long as burying everywhere, and with the answer
+1.8 to 2.3 times (Nanson, IRV, STAR and majority judgment).
+
+*The web UI.* The buttons _Burial_ below the slider of the burying voters are _Both camps_,
+the default, _Only if it pays_ and _Answered_.
+
 == Compromise (`Compromise`) <sec-compromise>
 
 *The ballot.* A compromising voter whose first choice is neither frontrunner ranks the
@@ -2057,6 +2172,7 @@ voters who compromise:
 *Order.* A poll reads the first choices of the voters it is given, and compromise
 changes them, so it runs inside the other strategies: in
 `Bullet(Burial(Compromise(method, y), q), b)` every poll reads the sincere first choices.
+The polls of @sec-own-poll read the sincere voters in any order.
 Burying and compromising move different candidates, so a voter can do both, and $q y$
 of the voters who do not bullet vote do: they rank one frontrunner first and the other
 last.
@@ -2107,6 +2223,83 @@ square with another winner than with sincere voters:
   [FPTP], [4.8%], [8.3%], [13%],
   table.hline(),
 ))
+
+== Frontrunners by the method's own count (`own_poll`) <sec-own-poll>
+
+*Why.* The poll of @sec-burial asks for first choices whatever the method. But most
+methods do not go by them. A candidate whom few voters rank first and most rank second can
+win and yet be no frontrunner; then no one buries it, and no one compromises on it. With
+the default candidates and sincere voters that is so on 0.5% to 1.9% of the square for the
+methods of the table below, and nowhere under FPTP and the two-round system.
+
+*The poll.* `own_poll(method)` names the two who are ahead by the count of the method
+itself, for the `poll` of `Burial` and `Compromise`:
+
+- *Highest totals:* the two highest, the mean scores for Score, the medians for majority
+  judgment, the Borda scores for Borda count, the weakest links for Minimax.
+- *Eliminations:* the last two left, for IRV, Baldwin and Nanson.
+- *Runoffs:* the two finalists, for STAR and the two-round system, whose poll stays the
+  first choices.
+- *The candidate no one beats:* the two with the smallest worst defeat, the largest
+  $min_(j != i) ell_(i j)$ (@sec-zero-sets), for the Condorcet winner over the pairwise
+  margins and for Schulze over the strongest paths.
+- *Methods put together from several,* such as DAC, Bucklin, Black, KOTH, Resistant
+  Condorcet and those found by the search, have no count of their own. They take the two
+  highest mean scores, on their first score ballot or, without one, on that of Score.
+
+In all but the last the winner with sincere voters is always a frontrunner. In the last it
+is one except on at most 0.4% of the square. The gap of the poll is that of its count: the
+second highest total minus the third, or the smallest gap of the rounds down to two.
+
+*Sincere voters.* Burial and bullet voting change no first choices, but they do change
+Borda scores, mean scores and the rest. A poll that read the voters it is given would name
+other frontrunners inside `Burial` than outside it, and a voter could bury a candidate and
+compromise on the same one. So this poll, `Sincere(poll)`, reads the voters before any of them
+votes strategically (`Voters.sincere`), and all strategies of a method go against the same
+two, in any order. It is a poll of sincere voters: it does not foresee what the strategies
+do to the count.
+
+*IRV does not change* by burial or compromise against the last two left, $a$ and $b$, as
+long as no one bullet votes and compromise is not tilted. While both stand, no ballot counts for the
+one it ranks below the other, so burying moves no tally. Compromise gives $a$ and $b$ the
+part $y$ of the tally of every other candidate. The others keep $1 - y$ of theirs, so the
+lowest of them is the same in every round, $a$ and $b$ are again the last two, and their
+head-to-head stays.
+
+*Score and majority judgment.* With burial alone, _Both camps_ and _Answered_ change the
+winner at the same pixels. Burial lowers the totals of the two frontrunners and moves no other. If $w$
+loses with both camps burying, some candidate is above its lowered total. Without burial $l$ is
+second, so at least as high as that candidate, and if only its own camp buries, nothing
+lowers it: $W_l = l$. The two rules differ in who wins there: with both camps burying
+sometimes a dark horse, with Score on 1.5% of the square, and with the answer always $l$.
+
+*The default candidates.* Now that the winner is always a frontrunner, or nearly so, burial can
+pay at more pixels. The part of the square with another winner than with sincere voters,
+at $q = 0.5$, and first the part where the sincere winner is no frontrunner by first choices:
+
+#align(center, table(
+  columns: 5,
+  align: (left, right, right, right, right),
+  stroke: none,
+  table.hline(),
+  [method], [no frontrunner], [both camps], [only if it pays], [answered],
+  table.hline(stroke: 0.5pt),
+  [FPTP, Two-round], [0], [0], [0], [0],
+  [IRV], [1.2%], [0], [0], [0],
+  [KOTH], [0.5%], [5.0%], [0.8%], [0.8%],
+  [Condorcet], [1.2%], [6.2%], [0], [0],
+  [Baldwin, Nanson, Schulze, Minimax], [1.2%], [5.5–5.6%], [1.5–2.1%], [1.5–2.1%],
+  [Black], [1.2%], [6.7%], [3.0%], [2.9%],
+  [DAC], [0.7%], [7.2%], [5.3%], [5.2%],
+  [STAR], [0.9%], [3.0%], [5.4%], [1.9%],
+  [Majority judgment], [1.0%], [4.6%], [15%], [4.6%],
+  [Score], [1.2%], [6.2%], [33%], [6.2%],
+  [Borda], [1.9%], [17%], [40%], [14%],
+  table.hline(),
+))
+
+*The web UI.* The buttons _Frontrunners_ below the sliders are _First choices_, the default,
+and _Method's own count_, for the burying and the compromising voters alike.
 
 == STAR's runoff <sec-star-strategy>
 
@@ -3309,8 +3502,8 @@ the signed triangles of @sec-normal for normal voters.
 
 *Bullet voters* (@sec-bullet) need the shares of their method, and next to pairwise or
 score shares also the first-choice shares; the profile has its own. *Burying voters*
-(@sec-burial) need the first-choice shares of the poll and the profile for pairwise
-shares, and *compromising voters* (@sec-compromise) the profile for first-choice and
+(@sec-burial) need the shares their poll reads, by default the first choices, and the
+profile for pairwise shares, and *compromising voters* (@sec-compromise) the profile for first-choice and
 pairwise shares. Next to score shares both need the ballots of the voter grid, from which
 what burying takes back, $t_(i j)$, what compromising adds, $g_(i j)$, the shares of
 every score of the frontrunners that they move (@sec-mj) and how STAR's comparisons move
