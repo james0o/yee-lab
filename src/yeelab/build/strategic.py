@@ -21,7 +21,7 @@ The others vote sincerely, and share 0 is the method itself. The strategies comb
 Bullet(Burial(Compromise(method, y), q), b) is the method where b of the voters bullet
 vote, and of the others q bury and y compromise, each whatever the other does, so q y of
 them do both. Compromise goes innermost, so that every poll reads the sincere first
-choices.
+choices. A poll by another count reads the sincere voters in any order (polls.py).
 
 A strategy changes the voters, not the method: bulleted(), burying() and compromising()
 give the shares (voters.Voters) of the voters of whom that share vote by it. Bullet
@@ -232,9 +232,12 @@ def _compromise(voters: Voters, share: float, a: int, b: int) -> Voters:
 def _by_strips(voters: Voters, share: float, tilt, vote) -> Voters:
     """vote(voters, share), the strategy at one share; for voters cut into strips
     (Voters.strips), vote(strip, its share of `share` and `tilt`) for every strip, and
-    the voters with their sums. Share 0 is the voters themselves."""
+    the voters with their sums. Share 0 is the voters themselves. The voters after note
+    who they were before the first strategy (Voters.sincere)."""
     if share == 0:
         return voters
+    if voters.sincere is None:
+        voters = replace(voters, sincere=voters, points=tuple(np.indices(voters.shape)))
     if voters.strips is None:
         if any(tilt):
             raise ValueError(f"a strategy tilted by {tuple(tilt)} needs the voters cut into strips, {Striped.of(tilt)}")

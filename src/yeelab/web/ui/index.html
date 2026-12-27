@@ -227,6 +227,9 @@
     let burialRule = null;   // where the burying voters bury
     let burialPhrases = {};  // burial rule -> what the status line says of the burying voters
     let burialRules = null;  // its row of buttons
+    let frontrunners = null; // the poll that names who they and the compromising voters vote against
+    let pollPhrases = {};    // poll -> what the status line says of it
+    let polls = null;        // its row of buttons
     let voters = {};      // deviation/power -> {sigma, beta_params} from the backend, where
                           // beta_params is [a, b] along one axis, per pixel
     let voterRequest = 0;
@@ -789,7 +792,7 @@
     let overSquare = false;  // the pointer is over the square
     let squareBox = null;    // {left, top, side} of the square in the joint box, from layout()
     const trimKey = pixel => JSON.stringify([candidates, distribution, deviation, spreadPower, power, shares,
-                                             tilt, burialRule, showDraws.checked, pixel]);
+                                             tilt, burialRule, frontrunners, showDraws.checked, pixel]);
 
     // The chart follows the pointer, to the lower right of its crosshair; to the left of it where
     // it would leave the square on the right, and above it where it would leave it below. The
@@ -833,7 +836,8 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             candidates, median: pixel.map(k => (k + 0.5) / pixels), distribution, deviation,
-            spread_power: spreadPower, power, ...shares, tilt, burial_rule: burialRule, draws: showDraws.checked,
+            spread_power: spreadPower, power, ...shares, tilt, burial_rule: burialRule, frontrunners,
+            draws: showDraws.checked,
           }),
         });
         if (!response.ok) throw new Error(await response.text());
@@ -952,7 +956,7 @@
     // other settings (or to a candidate added or removed since, whose colours shifted) is not drawn;
     // one to an older slider value is, so sliding it shows the newest diagram it can, like a drag.
     const settings = () => JSON.stringify([method, distribution, pixelMedian, candidates.length, tieWeight,
-                                           trim, drawn(), deviation, spreadPower, burialRule]);
+                                           trim, drawn(), deviation, spreadPower, burialRule, frontrunners]);
 
     // Whether the diagram shows the draws of the trimmed means: only a method that has them.
     const drawn = () => showDraws.checked && drawMethods.includes(method);
@@ -961,6 +965,9 @@
     // which has no election, nor in a method a strategy cannot do.
     const applied = () => Object.fromEntries(Object.entries(shares).map(([name, share]) =>
       [name, method === "voronoi" || (unsupported[name] ?? []).includes(method) ? 0 : share]));
+
+    // Whether some voters vote against the frontrunners of the poll, for such shares.
+    const polled = applies => applies.burial > 0 || applies.compromise > 0;
 
     // Ask the backend for the win regions, traced on `grid` points per axis. While an answer is
     // on its way, only remember that another is needed: it is asked for as soon as the answer is
@@ -992,7 +999,7 @@
       const leaning = tilt;
       const draws = drawn();
       const key = JSON.stringify([candidates, distribution, deviation, spreadPower, levels, power,
-                                  tieWeight, trim, draws, shares, leaning, burialRule, part]);
+                                  tieWeight, trim, draws, shares, leaning, burialRule, frontrunners, part]);
       if (grid === finalGrid) message.textContent = `Computing ${labels[method]}…`;
       const start = performance.now();
       try {
@@ -1001,7 +1008,8 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             candidates, method, distribution, deviation, spread_power: spreadPower, levels, power,
-            tie_weight: tieWeight, trim, draws, ...sliders[4], tilt: leaning, burial_rule: burialRule, grid,
+            tie_weight: tieWeight, trim, draws, ...sliders[4], tilt: leaning, burial_rule: burialRule,
+            frontrunners, grid,
             pixel_median: part > 0 ? "geometric" : "marginal", shift: part,
             metrics: measured, overlay: measured || showBoundaries.checked,
           }),
@@ -1082,6 +1090,7 @@
         const phrase = strategy === "burial" ? burialPhrases[burialRule] : strategyPhrases[strategy];
         if (share > 0) name += ` · ${Math.round(100 * share)}% ${others}${phrase}`;
       }
+      if (polled(applies) && pollPhrases[frontrunners]) name += ` · ${pollPhrases[frontrunners]}`;
       if (leaning > 0 && Object.values(applies).some(share => share > 0))
         name += ` · more to the left, l = ${leaning.toFixed(2)}`;
       if (method === "voronoi") {  // nearest candidate, no voters involved but for where it is drawn
@@ -1216,6 +1225,8 @@
       // and where they bury only where some do
       if (burialRules)
         for (const button of burialRules.querySelectorAll("button")) button.disabled = !(applied().burial > 0);
+      if (polls)
+        for (const button of polls.querySelectorAll("button")) button.disabled = !polled(applied());
     }
 
 
@@ -1368,15 +1379,23 @@
       if (name === "burial") {  // where they bury, below their slider
         burialRule = config.burial_rule;
         burialPhrases = Object.fromEntries(config.burial_rules.map(({ name, phrase }) => [name, phrase]));
-        burialRules = document.createElement("div");
-        burialRules.className = "choices";
-        burialRules.append(Object.assign(document.createElement("span"), { textContent: "Burial:" }));
-        choices(burialRules, config.burial_rules, rule => { burialRule = rule; });
-        burialRules.querySelectorAll("button")[config.burial_rules.findIndex(info => info.name === burialRule)]
-          .classList.add("active");
-        strategies.append(burialRules);
+        burialRules = strategyChoices("Burial:", config.burial_rules, burialRule, rule => { burialRule = rule; });
       }
       pick();
+    }
+    // The poll of the burying and the compromising voters.
+    frontrunners = config.frontrunners;
+    pollPhrases = Object.fromEntries(config.polls.map(({ name, phrase }) => [name, phrase]));
+    polls = strategyChoices("Frontrunners:", config.polls, frontrunners, poll => { frontrunners = poll; });
+    // A row of buttons among the sliders of the strategies, `active` chosen at first.
+    function strategyChoices(label, options, active, pick) {
+      const row = document.createElement("div");
+      row.className = "choices";
+      row.append(Object.assign(document.createElement("span"), { textContent: label }));
+      choices(row, options, pick);
+      row.querySelectorAll("button")[options.findIndex(({ name }) => name === active)].classList.add("active");
+      strategies.append(row);
+      return row;
     }
     // The strength of the tilt of every strategy to the left, 0 at first: as many everywhere.
     {

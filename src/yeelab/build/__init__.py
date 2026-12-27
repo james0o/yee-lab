@@ -57,6 +57,8 @@
     Burial(borda, share=0.3, only_if_pays=True)
     # and the winning one's voters cannot keep its win by burying back
     Burial(borda, share=0.3, only_if_pays=True, answered=True)
+    # the frontrunners by the method's own count, here the two highest Borda scores
+    Burial(borda, share=0.3, poll=own_poll(borda))
     # 30% of the voters whose first choice is neither frontrunner rank the one they like
     # more first
     Compromise(fptp, share=0.3)
@@ -122,6 +124,7 @@ from yeelab.build.blocks import (
     Winner,
 )
 from yeelab.build.methods import METHODS
+from yeelab.build.polls import Sincere, own_poll
 from yeelab.build.strategic import Bullet, Burial, Compromise
 from yeelab.build.voters import (FIRST, PAIRWISE, PROFILE, Ballots, Graded, Scored, ScoredPairwise, Share, Striped,
                                  Voters)
@@ -132,7 +135,7 @@ __all__ = [
     "D21", "DescendingCoalitions", "Dominance", "Drawn",
     "Conditional", "Eliminate", "Highest", "Lead", "Margins", "Measure", "Mix", "PairDiffs", "PairShares",
     "Pairwise", "Plurality", "Score", "ScoreComparisons", "ScoreAvg", "ScoreCluster", "ScoreDH",
-    "ScoreHybrid", "Smith", "StrongestPaths", "Tally", "Top", "Unbeaten", "Undecided", "Union", "Weakest",
-    "Winner", "METHODS",
+    "ScoreHybrid", "Sincere", "Smith", "StrongestPaths", "Tally", "Top", "Unbeaten", "Undecided", "Union", "Weakest",
+    "Winner", "METHODS", "own_poll",
     "FIRST", "PAIRWISE", "PROFILE", "Graded", "Scored", "ScoredPairwise", "Share", "Striped", "Voters",
 ]

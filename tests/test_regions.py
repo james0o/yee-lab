@@ -13,8 +13,9 @@ from fastapi.testclient import TestClient
 from matplotlib.path import Path as MplPath
 from scipy.spatial import Voronoi
 
-from yeelab.build import (D21, METHODS, AntiPlurality, Bullet, Burial, Coarse, Conditional, Highest, Mix, Plurality, Score,
-                          ScoreAvg, ScoreCluster, ScoreComparisons, ScoreDH, ScoreHybrid, Tally, Unbeaten)
+from yeelab.build import (D21, METHODS, AntiPlurality, Bullet, Burial, Coarse, Compromise, Conditional, Highest, Mix,
+                          Plurality, Score, ScoreAvg, ScoreCluster, ScoreComparisons, ScoreDH, ScoreHybrid, Sincere,
+                          Tally, Unbeaten, own_poll)
 from yeelab.margin.metrics import (FOCUS_REACH, FOCUS_ROUND, OUTLINE_STEPS, borders, convex_hull, focus_hull,
                                    focus_outline, hull_distance, voronoi_agreement)
 from yeelab.margin.regions import MARGINS, grid, nearest, regions, voronoi_borders, winners
@@ -772,6 +773,34 @@ def test_api_buries_where_the_buttons_say():
     assert client.post("/api/regions", json=request).status_code == 422
 
 
+def test_api_takes_the_frontrunners_of_the_poll():
+    """By first choices, the default, or by the method's own count, with the ballot of the
+    sliders, for the burying and the compromising voters alike; without them it changes
+    nothing, and no other poll is taken."""
+    client = TestClient(app)
+
+    def shapes(**settings):
+        request = {"candidates": CANDIDATES.tolist(), "method": "score", "levels": 4, "grid": 32, **settings}
+        response = client.post("/api/regions", json=request)
+        assert response.status_code == 200
+        return response.json()["regions"]
+
+    config = client.get("/api/config").json()
+    assert [poll["name"] for poll in config["polls"]] == ["first", "own"] and config["frontrunners"] == "first"
+    assert all({"label", "phrase", "description"} <= poll.keys() for poll in config["polls"])
+    score = Highest(Tally(Score(4, power=1.5)))
+    poll = Sincere(Highest(Tally(Score(4, power=1.5)), n=2))
+    built = Bullet(Burial(Compromise(score, 0.4, poll=poll), 0.5, poll=poll), 0.2)
+    shares = {"bullet": 0.2, "burial": 0.5, "compromise": 0.4}
+    assert shapes(**shares, frontrunners="own") == json.loads(json.dumps(regions(built, CANDIDATES.tolist(),
+                                                                                 MODELS[0], 32)))
+    for some in ({"burial": 0.5}, {"compromise": 0.4}):
+        assert shapes(**some, frontrunners="own") != shapes(**some) == shapes(**some, frontrunners="first")
+    assert shapes(bullet=0.2, frontrunners="own") == shapes(bullet=0.2)
+    request = {"candidates": CANDIDATES.tolist(), "method": "score", "burial": 0.5, "frontrunners": "last"}
+    assert client.post("/api/regions", json=request).status_code == 422
+
+
 def test_api_builds_the_trimmed_mean_from_the_trim_slider():
     """The trimmed mean takes the trim slider, and the score sliders like Score: 0 is
     Score and 50 majority judgment, on the same ballot. Strategic voters vote in it."""
@@ -808,7 +837,8 @@ def test_api_gives_the_winners_of_a_pixel_by_trim():
     """Each row of TRIM_ROWS at every trim, the trimmed mean of the Score ballot counted in
     2, 3 or 6 categories, at 50 its median, for the voters of one median, sincere or
     strategic: the winner each method has there when it is evaluated alone. The voters are
-    moved once for all of them, also where burial pays for some of them only."""
+    moved once for all of them, also where burial pays for some of them only, or once for
+    those whose own polls name the same frontrunners."""
     from yeelab.margin.regions import voters
     from yeelab.web.app import TRIM_ROWS, TRIMS, strategic
 
@@ -816,10 +846,13 @@ def test_api_gives_the_winners_of_a_pixel_by_trim():
     median, contested = [0.772, 0.552], [0.437, 0.366]
     request = {"candidates": CANDIDATES.tolist(), "power": 1.5}
     shown = []
-    for median, shares, rule in ((median, {}, "both"), (median, {"burial": 0.3}, "both"),
-                                 (contested, {"burial": 0.3}, "both"), (contested, {"burial": 0.3}, "pays"),
-                                 (contested, {"burial": 0.3}, "answered")):
-        answer = client.post("/api/trims", json={**request, "median": median, "burial_rule": rule, **shares})
+    for median, shares, rule, frontrunners in (
+            (median, {}, "both", "own"), (median, {"burial": 0.3}, "both", "first"),
+            (contested, {"burial": 0.3}, "both", "first"), (contested, {"burial": 0.3}, "pays", "first"),
+            (contested, {"burial": 0.3}, "answered", "first"),
+            (contested, {"burial": 0.3, "compromise": 0.2}, "pays", "own")):
+        answer = client.post("/api/trims", json={**request, "median": median, "burial_rule": rule,
+                                                 "frontrunners": frontrunners, **shares})
         assert answer.status_code == 200
         answer = answer.json()
         assert answer["trims"] == list(TRIMS) == list(range(51))
@@ -831,9 +864,10 @@ def test_api_gives_the_winners_of_a_pixel_by_trim():
         for row, ballot in zip(answer["rows"], ballots):
             for trim in (0, 10, 25, 49, 50):
                 method = Highest(Tally(ballot, trim=trim) if trim < 50 else Tally(ballot, statistic="median"))
-                method = strategic(method, shares, 0.0, rule)
+                poll = {"poll": own_poll(method)} if frontrunners == "own" else {}
+                method = strategic(method, shares, 0.0, rule, **poll)
                 winner = method.evaluate(voters(method.needs, CANDIDATES.tolist(), MODELS[0], medians=median))[0]
-                assert row["winners"][trim] == winner[0, 1], (row["name"], trim, shares, rule)
+                assert row["winners"][trim] == winner[0, 1], (row["name"], trim, shares, rule, frontrunners)
     assert shown[2] != shown[3] != shown[4] != shown[2]  # not vacuous
     assert client.post("/api/trims", json={**request, "median": [1.2, 0.5]}).status_code == 422
 

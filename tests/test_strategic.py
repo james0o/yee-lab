@@ -30,24 +30,33 @@ from yeelab.build import (
     METHODS,
     PAIRWISE,
     PROFILE,
+    AntiPlurality,  # for eval(repr(...))
     Ballots,
     BordaCount,
     D21,
     Bullet,
     Burial,
     Compromise,
+    Conditional,
+    Drawn,
     Eliminate,
     Graded,
     Highest,
+    Margins,  # for eval(repr(...))
+    Pairwise,  # for eval(repr(...))
     Plurality,
     Score,
     ScoreComparisons,  # for eval(repr(...))
     Scored,
     ScoredPairwise,
+    Sincere,  # for eval(repr(...))
     Striped,
+    StrongestPaths,  # for eval(repr(...))
     Tally,
     Unbeaten,  # for eval(repr(...))
     Voters,
+    Weakest,  # for eval(repr(...))
+    own_poll,
 )
 from yeelab.build.strategic import POLL, bulleted, burying, compromising
 from yeelab.build.voters import STRIPS
@@ -301,6 +310,66 @@ def test_strategic_voters_move_the_shares_of_every_score():
     for strategy in STRATEGIES:
         assert strategy(METHODS["mj"], 0.3).needs >= METHODS["mj"].needs | {FIRST}
     assert Burial(METHODS["mj"], 0.3).needs == {key, Ballots(SCORE_BALLOT.scored), FIRST}
+
+
+def test_the_own_poll_is_the_count_of_the_method(profile):
+    """The two highest of the totals the method takes the highest of, the last two an
+    elimination leaves, the finalists of a runoff, the two smallest worst defeats of a
+    Condorcet method, with the method's ballots: one of them is the winner. A method of
+    several has none: the two highest mean scores on its first Score ballot."""
+    def own(method):
+        return repr(own_poll(method))
+
+    ballot = Score(4, power=2)
+    assert own(Highest(Tally(ballot, trim=10))) == "Sincere(Highest(Tally(Score(4, power=2), trim=10), n=2))"
+    assert own(Drawn(Tally(ballot, trim=10))) == own(Highest(Tally(ballot, trim=10)))
+    assert own(METHODS["nanson"]) == 'Sincere(Eliminate(Tally(BordaCount()), how="mean", until=2))'
+    assert own(METHODS["schulze"]) == "Sincere(Highest(Weakest(StrongestPaths(Margins(Pairwise()))), n=2))"
+    assert own(METHODS["star"]) == own(METHODS["score"]) == own(METHODS["dac"]) == own(METHODS["black"])
+    assert own(METHODS["system321"]) == f"Sincere({METHODS['system321'].among!r})"
+    assert own(Conditional(METHODS["fptp"] == METHODS["irv"], METHODS["fptp"], Highest(Tally(ballot)))) == \
+        "Sincere(Highest(Tally(Score(4, power=2)), n=2))"
+    assert own(Bullet(Burial(METHODS["borda"], 0.3), 0.2)) == own(METHODS["borda"])
+    voters = _strategy_shares(*profile)
+    for name, method in TESTED_METHODS.items():
+        poll = own_poll(method)
+        assert poll.seats == 2 and eval(repr(poll)) == poll, name
+        chosen, _ = poll.select(voters)
+        assert (chosen.sum(axis=-1) == 2).all(), name
+        if name not in ("dac", "bucklin", "black", "koth", "resistant"):  # of several, or no totals
+            winner, margin = method.evaluate(voters)
+            clear = (winner >= 0) & (margin > TOLERANCE)
+            assert np.take_along_axis(chosen, winner[..., None], axis=-1)[clear].all(), name
+
+
+def test_the_own_poll_reads_the_voters_before_every_strategy(profile):
+    """Bullet voting and burial change the totals of the method, but every strategy inside
+    votes against the frontrunners of the sincere voters, the same for all: the method on the
+    voters of each pair moved by all of them, whether cut into strips or not. The margin is
+    at most the poll's."""
+    rankings, probs = profile
+    voters, n = _strategy_shares(rankings, probs), rankings.shape[1]
+    moved = 0
+    for name in ("borda", "nanson", "star", "mj"):
+        method = METHODS[name]
+        poll = own_poll(method)
+        strategic = Bullet(Burial(Compromise(method, COMPROMISE, poll=poll), BURIAL, poll=poll), BULLET)
+        chosen, gap = poll.select(voters)
+        pairs, bullet = chosen @ (1 << np.arange(n)), bulleted(voters, BULLET)
+        moved += (poll.poll.select(bullet)[0] != chosen).any(axis=-1).sum()
+        expected, expected_margin = np.empty(pairs.shape, dtype=np.int64), np.empty(pairs.shape)
+        for pair in np.unique(pairs):
+            at = pairs == pair
+            a, b = np.flatnonzero((pair >> np.arange(n)) & 1)
+            expected[at], expected_margin[at] = method.evaluate(
+                compromising(burying(bullet.at(at), BURIAL, a, b), COMPROMISE, a, b))
+        expected_margin = np.minimum(expected_margin, gap)
+        clear = expected_margin > TOLERANCE
+        for every in (voters, _cut(voters, Striped.of(TILT))):
+            winner, margin = strategic.evaluate(every)
+            np.testing.assert_array_equal(winner[clear], expected[clear], err_msg=name)
+            np.testing.assert_allclose(margin, expected_margin, rtol=0, atol=1e-5, err_msg=name)
+    assert moved > 0  # not vacuous: the bullet voters' own poll names others
 
 
 def test_the_poll_names_two_frontrunners():

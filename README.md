@@ -60,13 +60,14 @@ Then open http://127.0.0.1:8000. [yeelab/web/app.py](src/yeelab/web/app.py) serv
 - **Method:** in rows by family: first choices and runoffs (FPTP, Two-round, Three-round, IRV, DAC, Bucklin), Borda (Borda, Baldwin, Nanson), Condorcet (Condorcet, Schulze, Minimax, Black, King of the hill, Resistant Condorcet), Score (Score, STAR, System321, D21, D20), median and trimmed scores (Majority judgment, its quantiles 40 % and 60 %, Trimmed mean, Low-trimmed mean, Score 6 → 3 and 6 → 2); then the sketches built by hand in [methods.py](src/yeelab/build/methods.py), the methods found by the search, and Voronoi (no voters, the reference). The tooltip of a method says what it does and which blocks it is built from.
 - **Score categories** and **Score power p** (Score, Majority judgment and STAR; D21 only the power): the number of scores on a ballot, 2 (approval) to 11, and how sparingly the top scores are given, $p$ from 1 (in proportion to the distance) to 2, by default 1.5.
 - **Runoff tie weight** (STAR and other methods using score comparisons): how much a voter who gave two runoff candidates the same score counts by their ordinal preference, from 0 (STAR abstention, the default) to 1 (ordinary pairwise runoff).
-- **Bullet voters**, **Burying voters** and **Compromising voters:** the share of the voters who vote strategically, all 0 (every voter sincere) at first ([docs/math.pdf](docs/math.pdf), chapter "Strategic voting"). The frontrunners are the two candidates with the most first choices.
+- **Bullet voters**, **Burying voters** and **Compromising voters:** the share of the voters who vote strategically, all 0 (every voter sincere) at first ([docs/math.pdf](docs/math.pdf), chapter "Strategic voting"). The last two vote against the two frontrunners.
   - **Bullet voters** rank their first choice first and all other candidates equal below it.
   - **Burying voters**, a share of the others, rank last the frontrunner they like less (on a score ballot: 0). The buttons below the slider say where:
     - **Both camps** (the default): the voters of both frontrunners, everywhere, also where that elects a third candidate they like less.
     - **Only if it pays:** only the voters of the losing frontrunner, and only where theirs then wins.
     - **Answered:** the same, but the voters of the winning one bury back where that keeps its win, so burial pays only where no such answer helps.
   - **Compromising voters**, a share of the others, rank first the frontrunner they like more if neither is their first choice (on a score ballot: the top score). Some voters bury and compromise both.
+  - **Frontrunners:** the poll of the sincere voters that names the two. **First choices** (the default): the most first choices, whatever the method. **Method's own count:** the two ahead by the count of the method itself: the highest mean scores for Score, the highest medians for Majority judgment, the last two left in an elimination (IRV, Baldwin, Nanson), the finalists of a runoff (STAR), the smallest worst defeats for Condorcet methods. A method put together from several, such as those found by the search, has no count of its own: the highest mean scores.
   - **More strategic to the left:** the shares above are those at the centre; left of it more voters vote strategically, right of it fewer. 0 is the same share everywhere.
 - **Voters:** Beta, or normal for the original Yee model.
 - **Deviation:** $D$ from $0.05$ to $0.4$.
@@ -135,7 +136,7 @@ from yeelab.build import Top, Lead
 Conditional(Top(Tally(Plurality())) > 0.55, when_true=fptp, when_false=two_round)
 Conditional(Lead(Tally(BordaCount())) > 0.02, when_true=borda, when_false=schulze)
 
-from yeelab.build import Bullet, Burial, Compromise
+from yeelab.build import Bullet, Burial, Compromise, own_poll
 
 Bullet(borda, share=0.3)                  # Borda where 30% of the voters bullet vote
 Burial(borda, share=0.3)                  # Borda where 30% of the voters bury a frontrunner
@@ -144,6 +145,7 @@ Bullet(Burial(Compromise(borda, share=0.4), share=0.2), share=0.3)
 # 30% bullet vote; of the others 20% bury, 40% compromise
 Burial(borda, share=0.3, only_if_pays=True)                 # only where it pays
 Burial(borda, share=0.3, only_if_pays=True, answered=True)  # and the winner's voters cannot keep its win by burying back
+Burial(borda, share=0.3, poll=own_poll(borda))              # the frontrunners by Borda scores, not first choices
 Burial(borda, share=0.3, tilt=(-2, 0))    # 30% at the centre bury, more to the left, fewer to the right
 ```
 

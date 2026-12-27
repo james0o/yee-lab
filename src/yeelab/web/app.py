@@ -21,7 +21,8 @@ from pydantic import AfterValidator, BaseModel, Field, field_validator, model_va
 from yeelab.build import (D21, Bullet, Burial, Coarse, Compromise, Drawn, Highest, Score, ScoreComparisons, Tally,
                            Winner)
 from yeelab.build.methods import FOUND, GROUPS, SCORE_POWER, TRIM
-from yeelab.build.strategic import burying
+from yeelab.build.polls import own_poll
+from yeelab.build.strategic import POLL, burying
 from yeelab.distributions import DISTRIBUTIONS, Distribution
 from yeelab.margin.geometric import PIXEL_MEDIAN, PIXEL_MEDIANS, PixelMedian, outline, pixels_at
 from yeelab.margin.metrics import borders, focus_outline, voronoi_agreement
@@ -210,10 +211,10 @@ STRATEGIES = {
                "once the first choice is eliminated, the ballot counts equally for all remaining "
                "candidates."},
     "burial": {"label": "Burying voters", "phrase": "burying", "of": "bullet", "description": "Burial: "
-               "the two candidates with the most first choices of the pixel are the frontrunners. This "
-               "share of the voters who do not bullet vote rank the frontrunner they like less last, and "
-               "on a score ballot give it 0; the rest of their ballot stays. The buttons below say where "
-               "they do."},
+               "a poll of the sincere voters names the two frontrunners of the pixel (Frontrunners, "
+               "below). This share of the voters who do not bullet vote rank the frontrunner they like "
+               "less last, and on a score ballot give it 0; the rest of their ballot stays. The buttons "
+               "below say where they do."},
     "compromise": {"label": "Compromising voters", "phrase": "compromising", "of": "bullet", "description":
                    "Compromise: of the voters who do not bullet vote, this share, whatever the burying "
                    "ones, rank the frontrunner they like more first if neither frontrunner is their first "
@@ -240,6 +241,19 @@ BURIAL_RULES = {
 BURIAL_OPTIONS = {"both": {}, "pays": {"only_if_pays": True}, "answered": {"only_if_pays": True, "answered": True}}
 assert list(BURIAL_OPTIONS) == list(BURIAL_RULES)
 BURIAL_RULE = "both"
+# The poll that names the frontrunners the burying and compromising voters vote against: a
+# row of buttons below their sliders, with what the status line adds.
+POLLS = {
+    "first": {"label": "First choices", "phrase": "", "description": "The two candidates with the most first "
+              "choices are the frontrunners, whatever the method."},
+    "own": {"label": "Method's own count", "phrase": "frontrunners by the method's own count", "description":
+            "The two candidates ahead by the count of the method itself are the frontrunners: the highest mean "
+            "scores for Score, the highest medians for Majority judgment, the last two left in an elimination "
+            "(IRV, Baldwin, Nanson), the two finalists of a runoff (STAR), the smallest worst defeats for "
+            "Condorcet methods. A method put together from several has no count of its own: the highest mean "
+            "scores."},
+}
+FRONTRUNNERS = "first"
 # The tilt of every strategy (build.strategic): always to the left, the voters left of the
 # centre voting strategically more and those right of it less; a slider sets its strength l,
 # tilt=(-l, 0), from 0 (as many everywhere) by TILT_STEP. The odds of the left wall are e^l
@@ -253,18 +267,24 @@ MAX_TILT = 5.0
 
 
 def strategic(method: Winner, shares: dict[str, float], tilt: float = 0.0, burial_rule: str = BURIAL_RULE,
-              blocks: dict[str, type[Winner]] = BLOCKS) -> Winner:
+              poll: Winner = POLL, blocks: dict[str, type[Winner]] = BLOCKS) -> Winner:
     """The method where shares[name] of the voters vote by each strategy of STRATEGIES,
     the first outermost: Bullet(Burial(Compromise(method, c), q), b). b of the voters
     bullet vote, and of the others q bury and c compromise, each whatever the other does.
     Compromise is innermost so that every poll reads the sincere first choices. With
     `tilt` l, every strategy is tilted to the left by it, tilt=(-l, 0) (TILT). The burying
-    voters bury where `burial_rule` says (BURIAL_RULES)."""
+    voters bury where `burial_rule` says (BURIAL_RULES), and they and the compromising ones
+    vote against the frontrunners of the same `poll` (_poll)."""
+    options = {"bullet": {}, "burial": {"poll": poll, **BURIAL_OPTIONS[burial_rule]}, "compromise": {"poll": poll}}
     for name in reversed(blocks):
         if shares.get(name, 0) > 0:
-            options = BURIAL_OPTIONS[burial_rule] if name == "burial" else {}
-            method = blocks[name](method, shares[name], tilt=(-tilt, 0.0), **options)
+            method = blocks[name](method, shares[name], tilt=(-tilt, 0.0), **options[name])
     return method
+
+
+def _poll(frontrunners: str, method: Winner) -> Winner:
+    """The poll of POLLS by its name, for the strategic voters of the method."""
+    return own_poll(method) if frontrunners == "own" else POLL
 
 
 def _can(block, method: Winner) -> bool:
@@ -467,6 +487,7 @@ def _offered_spread_power(spread_power: float) -> float:
 
 SpreadPower = Annotated[float, AfterValidator(_offered_spread_power)]
 BurialRule = Annotated[str, Field(pattern=f"^({'|'.join(BURIAL_RULES)})$")]
+Frontrunners = Annotated[str, Field(pattern=f"^({'|'.join(POLLS)})$")]
 
 
 class DiagramRequest(BaseModel):
@@ -492,6 +513,7 @@ class DiagramRequest(BaseModel):
     compromise: float = Field(0.0, ge=0, le=1)
     tilt: float = Field(0.0, ge=0, le=MAX_TILT)  # of every strategy, to the left (TILT)
     burial_rule: BurialRule = BURIAL_RULE  # where the burying voters bury
+    frontrunners: Frontrunners = FRONTRUNNERS  # the poll that names who they and the compromising ones vote against
     grid: int = Field(FINAL_GRID, ge=32, le=512)
     # The comparison with the Voronoi diagram: the metrics, and its borders to draw over the
     # diagram (overlay). The UI asks for neither while a candidate is dragged (the borders only
@@ -626,6 +648,8 @@ def config():
         "tilt": {**TILT, "max": MAX_TILT, "step": TILT_STEP},
         "burial_rules": [{"name": name, **info} for name, info in BURIAL_RULES.items()],
         "burial_rule": BURIAL_RULE,
+        "polls": [{"name": name, **info} for name, info in POLLS.items()],
+        "frontrunners": FRONTRUNNERS,
         # for the voter distribution plots of the hovered pixel
         "voters": _voters(),
     }
@@ -640,7 +664,8 @@ def diagram_regions(request: DiagramRequest):
     Condorcet cycle, and below it for a draw (voting.draw: the bits of -1 - winner are its
     candidates), which a method of DRAW_METHODS has with `draws`. `bullet` of the voters
     bullet vote, and of the others `burial` bury, where `burial_rule` says, and `compromise`
-    compromise (strategic), more of them to the left by `tilt`. metrics is null unless
+    compromise (strategic), more of them to the left by `tilt`, against the two that the
+    poll `frontrunners` names. metrics is null unless
     `metrics`, and the overlays have no voronoi_boundaries unless `overlay`. focus is always
     there: the border of the region that the metrics of "region" average over,
     [x0, y0, x1, y1, ...] counter-clockwise."""
@@ -657,8 +682,8 @@ def diagram_regions(request: DiagramRequest):
         method = request.method
     shares = {name: getattr(request, name) for name in STRATEGIES}
     if method != "voronoi" and any(shares.values()):
-        method = strategic(MARGINS[method] if isinstance(method, str) else method, shares, request.tilt,
-                           request.burial_rule)
+        method = MARGINS[method] if isinstance(method, str) else method
+        method = strategic(method, shares, request.tilt, request.burial_rule, _poll(request.frontrunners, method))
     shapes, points, winner, _ = diagram(
         method, request.candidates, model, request.grid, request.pixel_median, request.shift
     )
@@ -783,6 +808,7 @@ class TrimRequest(BaseModel):
     compromise: float = Field(0.0, ge=0, le=1)
     tilt: float = Field(0.0, ge=0, le=MAX_TILT)
     burial_rule: BurialRule = BURIAL_RULE
+    frontrunners: Frontrunners = FRONTRUNNERS
     draws: bool = False  # an exact tie of the trimmed means is a draw (_drawn)
 
     @field_validator("deviation")
@@ -806,10 +832,23 @@ def trim_winners(request: TrimRequest):
     if request.draws:
         methods = [_drawn(method) for method in methods]
     shares = {name: getattr(request, name) for name in STRATEGIES}
-    method = strategic(_Side(tuple(methods)), shares, request.tilt, request.burial_rule,
-                       BLOCKS | {"burial": _SideBurial})
+
+    def side(methods, poll):
+        return strategic(_Side(tuple(methods)), shares, request.tilt, request.burial_rule, poll,
+                         BLOCKS | {"burial": _SideBurial})
+
+    own = request.frontrunners == "own" and (request.burial > 0 or request.compromise > 0)
+    polls = [own_poll(method) for method in methods] if own else [POLL]
     x, y = request.median
-    winners = method.evaluate(voters_at(method.needs, request.candidates, model, medians=[x, y]))[0][0, 1]
+    voters = voters_at(side(methods + polls, POLL).needs, request.candidates, model, medians=[x, y])
+    groups = {}  # the methods whose polls name the same two at this pixel: the poll of one is that of all
+    for k in range(len(methods)):
+        poll = polls[k if own else 0]
+        named = poll.select(voters)[0][0, 1].tobytes() if own else None
+        groups.setdefault(named, (poll, []))[1].append(k)
+    winners = np.empty(len(methods), dtype=np.int64)
+    for poll, indices in groups.values():
+        winners[indices] = side([methods[k] for k in indices], poll).evaluate(voters)[0][0, 1]
     rows = [{"name": name, "levels": levels, "winners": winners[k * len(TRIMS):(k + 1) * len(TRIMS)].tolist()}
             for k, (name, levels) in enumerate(TRIM_ROWS)]
     return {"trims": list(TRIMS), "rows": rows, "ms": round(1000 * (time.perf_counter() - start), 1)}

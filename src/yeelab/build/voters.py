@@ -189,9 +189,14 @@ class Voters:
     striped: Striped | None = None
     mass: np.ndarray | float = 1.0
     index: np.ndarray | None = None
+    # where some vote strategically, all the voters before any did, and the points of theirs
+    # these are at, an array of indices for each axis: what a sincere poll reads (polls.py)
+    sincere: "Voters | None" = None
+    points: tuple[np.ndarray, ...] | None = None
 
     def at(self, points: np.ndarray) -> "Voters":
-        """The voters of the points marked in `points` (...,) bool, in a row (P,)."""
+        """The voters of the points marked in `points` (...,) bool, in a row (P,); or of the
+        points at the indices `points`, an array for each axis, in their shape."""
         def pick(shares):
             if shares is None or isinstance(shares, float):
                 return shares
@@ -200,9 +205,11 @@ class Voters:
             return shares[points]
 
         strips = None if self.strips is None else tuple(part.at(points) for part in self.strips)
-        return replace(self, strips=strips, **{name: pick(getattr(self, name))
-                                               for name in ("first", "pairwise", "probs", "unscored",
-                                                            "scored_pairwise", "graded", "bullet", "cells", "mass")})
+        origin = None if self.points is None else tuple(axis[points] for axis in self.points)
+        return replace(self, strips=strips, points=origin,
+                       **{name: pick(getattr(self, name)) for name in ("first", "pairwise", "probs", "unscored",
+                                                                       "scored_pairwise", "graded", "bullet", "cells",
+                                                                       "mass")})
 
     def compared(self, key: ScoredPairwise) -> np.ndarray:
         """The pairwise preferences of `key`, moved by burying and compromising voters

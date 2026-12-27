@@ -14,8 +14,9 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from yeelab.build import Coarse, Drawn, Graded, Highest, Score, Scored, Tally, Voters
+from yeelab.build import Coarse, Drawn, Graded, Highest, Score, Scored, Tally, Voters, own_poll
 from yeelab.build.blocks import _trimmed
+from yeelab.build.strategic import POLL
 from yeelab.margin.metrics import _losses
 from yeelab.margin.regions import voters, winners
 from yeelab.margin.shares import Model
@@ -155,9 +156,12 @@ def test_api_draws_in_the_chart_of_winners_by_trim():
             assert row["winners"][TRIMS.index(trim)] == expected, (row["name"], trim)
         assert row["winners"][-1] >= CYCLE  # majority judgment
     assert any(winner < CYCLE for row in answer["rows"] for winner in row["winners"])
-    # and the voters vote as the sliders say
-    burying = client.post("/api/trims", json={"candidates": CANDIDATES, "median": median, "power": 1.5,
-                                              "draws": True, "burial": 0.4}).json()
-    method = strategic(Drawn(Tally(Coarse(Score(6, power=1.5, fixed=True), levels=2), trim=40)), {"burial": 0.4})
-    expected = method.evaluate(voters(method.needs, CANDIDATES, MODEL, medians=median))[0][0, 1]
-    assert burying["rows"][0]["winners"][TRIMS.index(40)] == expected
+    # and the voters vote as the sliders say, by either poll; the own one of trim 0 is by the mean
+    for frontrunners in ("first", "own"):
+        burying = client.post("/api/trims", json={"candidates": CANDIDATES, "median": median, "power": 1.5,
+                                                  "draws": True, "burial": 0.4, "frontrunners": frontrunners}).json()
+        for trim in (0, 40):
+            method = Drawn(Tally(Coarse(Score(6, power=1.5, fixed=True), levels=2), trim=trim))
+            method = strategic(method, {"burial": 0.4}, poll=own_poll(method) if frontrunners == "own" else POLL)
+            expected = method.evaluate(voters(method.needs, CANDIDATES, MODEL, medians=median))[0][0, 1]
+            assert burying["rows"][0]["winners"][TRIMS.index(trim)] == expected, (frontrunners, trim)
