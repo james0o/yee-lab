@@ -398,7 +398,13 @@ ballot of the runoff need not be that of the trim: Coarse 2 at a trim of 20 % dr
 candidates fewer than a fifth of the voters disapprove of, and Coarse 6 decides among them. A
 runoff is never among the candidates of another, nor a Conditional.
 
-Conditionals join them, at most two inside each other, as in @ch-plain. A condition compares two
+Conditionals join them, at most two inside each other, as in @ch-plain, but a _chain_ that
+repeats one step is as deep as one of them, however long: "where FPTP elects whom $X_1$
+does, $X_1$, else where it elects whom $X_2$ does, $X_2$, else ...". A step is the condition and
+what is elected there, and each one must be another step around it with one change: one method
+in the place of another, or one number (the groups of `Coarse`, a trim), wherever it occurs
+in the step (`grammar.one_change`). The complexity charges such a step only for its changes
+(@sec-complexity). A condition compares two
 methods, asks whether one elects someone, or is `has_winner`: some trim of Coarse 3 or 6 elects
 the winner of a method (`CoarseTrim(...).has_winner(method)`, computed exactly over all trims,
 a microsecond or a few a point); and those combined by & and |, `has_winner` never negated
@@ -407,7 +413,19 @@ keeps the two-round winner where a trimmed mean of the three groups agrees with 
 are not in it. The search of Conditionals takes these leaves and the runoffs among a draw or the
 best of a trimmed mean as its library (not those among two leaves, left to the genetic
 programming), and `has_winner` of each leaf as conditions, from maps of their own that are no
-primitives (`primitives.Holds`). The genetic programming remembers conditions as it remembers
+primitives (`primitives.Holds`).
+
+The search of Conditionals has a stage of its own for the chains (`conditional.Chains`). A
+_family_ is all the steps one change apart: a step with one of its methods left open, for
+every method of the library, or with every number of groups or every trim. The families are
+those of the agreements "$F == X$, then $X$" of all the methods and those of the steps of the best
+Conditionals. In each family the 12 best first steps are taken, and the chains grown by
+the steps that lower $J$ the most before the method elected at last, which is then chosen
+again, again keeping the 12 best, up to 8 steps. The best of them, of two steps or more, are
+ranked apart ("chains"). In the genetic programming one more operator repeats a step of a
+method with one of its methods changed.
+
+The genetic programming remembers conditions as it remembers
 methods (`evaluate.Memo`), so a child that keeps its parent's `has_winner` does not compute it
 again.
 

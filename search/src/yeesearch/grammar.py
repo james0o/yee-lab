@@ -36,7 +36,8 @@ ballot among the candidates tied at the top of a trimmed mean (Drawn), its two o
 best, or the winners of two leaves (no runoff, no Conditional), a ballot of any level for
 the runoff whatever the level of the trim; the conditions are same, elects, & and | of them, and has_winner: some
 trim of Coarse 3 or 6 elects the winner of a method (CoarseTrim). Conditionals at most
-PLAIN_NESTING deep.
+PLAIN_NESTING deep, but a chain that repeats one step with one change each time ("where FPTP
+elects whom X does, X, else" for one X after another) is as deep as one (CHAINS, nesting).
 
 restrict_to_anchored() narrows it to the anchored vocabulary: scored methods that burial moves
 (the mean, the trimmed means of both ends or the low end only, majority judgment and its
@@ -61,6 +62,8 @@ from yeelab.build.blocks import Block, CombinedCondition, Threshold, TrimmedWinn
 from yeelab.build.methods import METHODS
 from yeelab.build.voters import FIRST, PAIRWISE, PROFILE, Ballots, Graded, Scored, ScoredPairwise
 
+from yeesearch.complexity import Part, changes
+
 SCORE_POWER = 1.5  # as yeelab.build.methods.SCORE_POWER
 SCORE_LEVELS = (2, 6)  # approval and the 0 to 5 ballot of the web UI
 SCORE_BALLOTS = {levels: Score(levels, power=SCORE_POWER) for levels in SCORE_LEVELS}
@@ -77,6 +80,7 @@ COARSE_BALLOTS = {
 TRIMS = (*range(0, 50, 5), 49)  # of a Tally in the plain vocabulary; the median itself is MJ, a method of its own
 PLAIN_NAMED = ("fptp", "two_round", "condorcet", "dac", "d20", "mj")  # of yeelab.build.methods
 PLAIN_NESTING = 2  # Conditionals inside each other in the plain vocabulary, and in the coarse one
+CHAINS = False  # whether a chain that repeats one step is as deep as one Conditional (nesting): in the coarse one
 COARSE_NAMED = ("fptp", "two_round", "condorcet")  # of yeelab.build.methods: burial moves neither fptp nor two_round much
 EXTRA_NAMED = ("d20", "dac", "koth")  # of the coarse vocabulary with extra=True
 COARSE_TRIMMED = (3, 6)  # levels of the trimmed means and of has_winner: Coarse 2's trim changes nothing
@@ -227,8 +231,9 @@ def _min_depths() -> dict[str, int]:
 MIN_DEPTH = _min_depths()
 
 
-def _restrict(rules: dict):
-    global MAX_NESTING
+def _restrict(rules: dict, chains: bool = False):
+    global MAX_NESTING, CHAINS
+    CHAINS = chains
     RULES.clear()
     RULES.update(rules)
     MIN_DEPTH.clear()
@@ -292,8 +297,8 @@ def anchored_library() -> dict[str, "Node"]:
 
 def restrict_to_coarse(extra: bool = False):
     """As restrict_to_plain(), the coarse vocabulary (COARSE_RULES), and with `extra` D20,
-    DAC and KOTH as leaves too (EXTRA_RULES)."""
-    _restrict(COARSE_RULES | (EXTRA_RULES if extra else {}))
+    DAC and KOTH as leaves too (EXTRA_RULES); with chains of one step (CHAINS)."""
+    _restrict(COARSE_RULES | (EXTRA_RULES if extra else {}), chains=True)
 
 
 @cache
@@ -372,9 +377,41 @@ def depth(node: Node) -> int:
     return 1 + max((depth(child) for child in node.children), default=0)
 
 
-def nesting(node: Node) -> int:
-    """The most Conditionals inside each other, in a branch or a condition."""
-    return (node.rule == "conditional") + max((nesting(child) for child in node.children), default=0)
+def nesting(node: Node, around: tuple = ()) -> int:
+    """The most Conditionals inside each other, in a branch or a condition. With CHAINS one
+    that repeats a step `around` it, those of the Conditionals it is the last branch of, with
+    one change is not counted."""
+    if node.rule != "conditional":
+        return max((nesting(child) for child in node.children), default=0)
+    condition, method, last = node.children
+    repeated = CHAINS and any(one_change(step, (condition, method)) for step in around)
+    return (not repeated) + max(nesting(condition), nesting(method), nesting(last, (*around, (condition, method))))
+
+
+def one_change(step: tuple[Node, Node], other: tuple[Node, Node]) -> bool:
+    """Whether two steps, (condition, method) of a Conditional each, differ by one change:
+    one method in the place of another, or one number, wherever it occurs in the step."""
+    methods = set()
+
+    def compare(one: Node, two: Node, slot: str):
+        if slot == "method":
+            methods.update({(one, two)} - {(one, one)})
+        elif (one.rule, one.params) != (two.rule, two.params):
+            methods.update((None, side) for side in "ab")  # more than one: the conditions are of other kinds
+        else:
+            for pair in zip(one.children, two.children, RULES[one.rule].children):
+                compare(*pair)
+
+    for pair in zip(step, other, ("if", "method")):
+        compare(*pair)
+    if len(methods) == 1:
+        return True
+    found = {}
+    for one, two in zip(step, other):
+        changes(Part.of(build(one)), Part.of(build(two)), found)
+    if any(name == "levels" and 2 in values for name, *values in found):  # two groups have no trim
+        found = {change: part for change, part in found.items() if change[0] != "trim"}
+    return len(found) == 1 and None in found.values()
 
 
 def size(block) -> int:
@@ -476,6 +513,11 @@ def subtree(node: Node, path: tuple[int, ...]) -> Node:
     for k in path:
         node = node.children[k]
     return node
+
+
+def put(node: Node, old: Node, new: Node) -> Node:
+    """The tree with `new` in the place of `old`, wherever it occurs."""
+    return new if node == old else Node(node.rule, node.params, tuple(put(child, old, new) for child in node.children))
 
 
 def replaced(node: Node, path: tuple[int, ...], new: Node) -> Node:

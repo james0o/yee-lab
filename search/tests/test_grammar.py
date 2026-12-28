@@ -6,7 +6,7 @@ from yeelab.build.blocks import Threshold
 from yeelab.build.methods import METHODS
 
 from yeesearch import grammar
-from yeesearch.gp import crossover, hoist, point_mutation, seeds, subtree_mutation
+from yeesearch.gp import crossover, hoist, point_mutation, repeat, seeds, subtree_mutation
 from yeesearch.evaluate import NEEDS, Batch, Memo, Prepared
 from yeesearch.configs import SETS
 from yeesearch.grammar import (COARSE_BALLOTS, PLAIN_NESTING, RULES, TRIMS, TYPES, Node, build_method, check, from_block,
@@ -79,15 +79,9 @@ def test_positions_name_the_slot_of_every_subtree():
 
 
 @pytest.fixture
-def plain():
-    rules, depths, nest = dict(RULES), dict(grammar.MIN_DEPTH), grammar.MAX_NESTING
+def plain(whole_grammar):
     grammar.restrict_to_plain()
     yield
-    RULES.clear()
-    RULES.update(rules)
-    grammar.MIN_DEPTH.clear()
-    grammar.MIN_DEPTH.update(depths)
-    grammar.MAX_NESTING = nest
 
 
 def test_the_plain_vocabulary_has_only_its_leaves_joined_by_conditionals(plain):
@@ -132,15 +126,10 @@ def test_a_trim_changes_nothing_on_a_ballot_of_two_scores():
 
 
 @pytest.fixture(params=[False, True], ids=["coarse", "coarse-extra"])
-def coarse(request):
-    rules, depths, nest = dict(RULES), dict(grammar.MIN_DEPTH), grammar.MAX_NESTING
+def coarse(whole_grammar, request):
     grammar.restrict_to_coarse(extra=request.param)
+    assert grammar.CHAINS
     yield request.param
-    RULES.clear()
-    RULES.update(rules)
-    grammar.MIN_DEPTH.clear()
-    grammar.MIN_DEPTH.update(depths)
-    grammar.MAX_NESTING = nest
 
 
 def test_the_coarse_vocabulary_joins_its_leaves_by_conditionals_and_runoffs(coarse):
@@ -178,6 +167,34 @@ def test_coarse_trees_of_known_methods(coarse):
     assert (from_block(METHODS["d20"]) is not None) == coarse
 
 
+def test_a_chain_of_one_step_is_as_deep_as_one_conditional(coarse, monkeypatch):
+    """The coarse vocabulary takes as many steps as repeat one with one change, a method or a number, but no
+    third one of another kind; and the genetic operator makes such chains."""
+    scores = [Node("coarse_mean"), *(Node("coarse_trimmed", (levels, 25)) for levels in (3, 6))]
+
+    def chain(steps):
+        last = Node("condorcet")
+        for condition, method in reversed(steps):
+            last = Node("conditional", (), (condition, method, last))
+        return last
+
+    agree = [(Node("same", (True,), (Node(name), score)), score) for score in scores for name in ("fptp", "two_round")]
+    assert nesting(chain(agree)) == 1 and grammar.valid(chain(agree))  # as the first steps of methods.adhoc
+    elect = [(Node("elects", (), (score,)), score) for score in scores]
+    runoffs = [Node("coarse_runoff", (levels, 0.0), (Node("coarse_finalists", (levels, 25, 2)),))
+               for levels in (2, 3, 6)]
+    numbers = [(Node("same", (True,), (runoff, Node("fptp"))), Node("condorcet")) for runoff in runoffs]
+    assert nesting(chain(numbers)) == 1
+    assert nesting(chain(agree + elect)) == 2 and nesting(chain(agree + elect + numbers)) == 3
+    assert not grammar.valid(chain(agree + elect + numbers))
+    rng, tree = random.Random(0), chain(agree[:1])
+    for _ in range(4):
+        tree = repeat(rng, tree)
+        assert check(tree) and tree.children[2].rule == "conditional"
+    monkeypatch.setattr(grammar, "CHAINS", False)  # as in the other vocabularies
+    assert nesting(chain(agree)) == len(agree)
+
+
 def test_every_coarse_leaf_and_probe_reads_the_cached_shares():
     leaves = grammar.coarse_leaves()
     named = len(grammar.COARSE_NAMED) + len(grammar.EXTRA_NAMED)
@@ -206,15 +223,9 @@ def test_remembered_conditions_give_the_same_winners():
 
 
 @pytest.fixture
-def anchored():
-    rules, depths, nest = dict(RULES), dict(grammar.MIN_DEPTH), grammar.MAX_NESTING
+def anchored(whole_grammar):
     grammar.restrict_to_anchored()
     yield
-    RULES.clear()
-    RULES.update(rules)
-    grammar.MIN_DEPTH.clear()
-    grammar.MIN_DEPTH.update(depths)
-    grammar.MAX_NESTING = nest
 
 
 def test_the_anchored_vocabulary_joins_scored_methods_and_anchors(anchored):

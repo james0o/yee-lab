@@ -193,6 +193,15 @@ def among_count(block) -> int:
                if isinstance(value := getattr(block, item.name), Block))
 
 
+def after(new: Part, old: Part) -> float:
+    """What `new` costs, in units of complexity, in a method that has `old`: a word for every change
+    and what is new in it."""
+    words = _written(new, old.all(), set())
+    have = {name for part in old.all().values() for name in part.inside}
+    more = {name: cost for part in new.all().values() for name, cost in part.inside.items() if name not in have}
+    return (WORD * words + sum(more.values())) / UNIT
+
+
 def pieces(block) -> dict[str, float]:
     """{piece: its complexity} of what a method pays for once however often it uses it: every
     distinct part and every definition. Two methods together pay for those they share once."""

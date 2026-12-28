@@ -3,14 +3,15 @@ import itertools
 import numpy as np
 import pytest
 
-from yeelab.build import CoarseTrim
+from yeelab.build import CoarseTrim, Highest, Tally
 from yeelab.build.methods import METHODS
 
+from yeesearch import grammar
 from yeesearch.complexity import complexity
-from yeesearch.conditional import (BLOCK, COSTS, Conditions, SamePairs, Search, Space, block, combined, distinct,
-                                   joins, simple)
+from yeesearch.conditional import (BLOCK, COSTS, Chains, Conditions, SamePairs, Search, Space, block, combined,
+                                   distinct, joins, simple)
 from yeesearch.evaluate import NODE_COST, SCENARIOS, Prepared, errors, objective
-from yeesearch.grammar import COARSE_BALLOTS, build_method, coarse_probes, size
+from yeesearch.grammar import COARSE_BALLOTS, build_method, coarse_probes, from_block, size
 from yeesearch.pool import parse
 from yeesearch.primitives import MapStore, config_maps, enumerated, trees
 
@@ -160,3 +161,35 @@ def test_a_has_winner_condition_composes_from_its_map(tmp_path, prepared):
     both = combined(search, [("holds", probes[0]), ("same", FPTP, TWO)])
     assert both.trees == [("and", ("holds", probes[0]), ("same", FPTP, TWO)),
                           ("and", ("holds", probes[0]), ("differ", FPTP, TWO))]
+
+
+def test_chains_repeat_one_step_and_add_up(tmp_path, whole_grammar):
+    """What Chains adds up for a chain is what its steps lose one after another, and the coarse grammar
+    builds each chain, as deep as one Conditional."""
+    grammar.restrict_to_coarse()
+    sources = [repr(METHODS[name]) for name in ("fptp", "two_round", "condorcet")] + [
+        repr(Highest(Tally(COARSE_BALLOTS[levels], trim=trim))) for levels, trim in
+        ((2, 0), (3, 0), (3, 25), (6, 0), (6, 25), (6, 45))]
+    store = MapStore(tmp_path, "train", GRID, count=COUNT)
+    for k in range(COUNT):
+        store.add(k, sources, config_maps("train", k, GRID, sources, measures=True))
+    search = Search(Space(store, sources))
+    same = SamePairs(search)
+    chains = Chains(search, {"same": (same, *search.run(same))})
+    pool = chains.run()
+
+    def lost(tree, left):
+        if isinstance(tree, str):
+            return left @ search.L[search.space.index[tree]]
+        here = search.mask(tree[1])
+        return lost(tree[2], left * here) + lost(tree[3], left * ~here)
+
+    def steps(tree):
+        return 0 if isinstance(tree, str) else 1 + steps(tree[3])
+
+    for k in range(0, len(pool.J), max(1, len(pool.J) // 40)):
+        tree = chains.tree(int(pool.condition[k]))
+        assert pool.raw[k] == pytest.approx(search.constant + lost(tree, np.ones(search.L.shape[1])), abs=1e-5)
+        node = from_block(block(tree))
+        assert grammar.valid(node) and grammar.nesting(node) == 1 and steps(tree) >= 2
+    assert max(map(steps, chains.trees)) > grammar.PLAIN_NESTING

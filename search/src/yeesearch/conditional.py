@@ -35,7 +35,8 @@ The same products rank the Conditionals without the cost of their size too ("raw
 see whether a Conditional is better at all or only too large; and the primitives alone
 are ranked too ("alone"), the best of them being new methods themselves. Two levels of
 Conditionals of the best conditions, A1, A2 and B free, are searched apart (Nested): the
-J of Conditional(c1, A1, Conditional(c2, A2, B)) is three sums apart as well.
+J of Conditional(c1, A1, Conditional(c2, A2, B)) is three sums apart as well. In the coarse
+vocabulary longer chains are searched too, of one step repeated with a change (Chains).
 
 J's mean is trimmed (evaluate.objective), which no sum over points is either: the search
 sums over the configurations of middle difficulty (Search).
@@ -50,6 +51,7 @@ test set by running their blocks (yeesearch.report)."""
 
 import hashlib
 import json
+import re
 import time
 from dataclasses import dataclass
 from functools import cached_property
@@ -62,7 +64,7 @@ from rich.table import Table
 from yeelab.build import Conditional, ScoreComparisons, Unbeaten
 from yeelab.build.blocks import CombinedCondition, Threshold, WinnerComparison
 
-from yeesearch.complexity import NEST, UNIT, WORD, complexity, pieces
+from yeesearch.complexity import NEST, UNIT, WORD, Part, after, complexity, pieces
 from yeesearch.evaluate import (NODE_COST, PIXEL_MEDIAN, SCENARIOS, WEIGHTS, Scorer, elected, objective, trimmed,
                                 weighed)
 from yeesearch import grammar
@@ -76,7 +78,8 @@ TRAIN_SET, TRAIN_SIZE = "wide", 16
 VALIDATION_SET, VALIDATION_SIZE = "validation", 24
 BLOCK = (WORD + 1) / UNIT  # the complexity of a Conditional, a comparison or an &: written, and one operation inside
 COSTS = {"J": NODE_COST, "raw": 0.0}  # the rankings of Conditionals: by J, and without the cost of the size
-RANKINGS = COSTS | {"alone": NODE_COST, "nested": NODE_COST, "nested_raw": 0.0}  # and the primitives alone, Nested
+RANKINGS = COSTS | {"alone": NODE_COST, "nested": NODE_COST, "nested_raw": 0.0,  # and the primitives alone, Nested
+                    "chains": NODE_COST}  # and Chains, in the coarse vocabulary
 # methods whose agreements with others go into Nested's conditions: burial moves neither fptp's first choices nor
 # two_round's head-to-head of the frontrunners, and D20 is weak alone but may tell where others are right
 AGREEING = ("fptp", "two_round", "d20")
@@ -86,6 +89,10 @@ BEST = 6  # of f and of g of a condition, whose pairs are tried
 KEEP = 4  # pairs of a condition kept
 POOL = 50_000  # the best Conditionals kept over all conditions, of each ranking
 REFINED = 5000  # of them ordered by their very complexity, before the best are scored
+CHAIN_SEEDS = 300  # best steps of each kind of condition whose families Chains takes
+STEPS = 8  # of a chain at most
+WIDTH, NEXT = 12, 4  # chains of a family grown at a time, and the steps tried after each
+CHAINS_KEPT = 3  # chains of a family and a length kept
 BASELINES = ("star", "minimax_score", "star_two_round", "mj", "search_1", "search_2", "search_3", "search_4",
              "search_5", "search_6", "search_7", "search_8", "d20")
 EXTRA = ()  # methods of yeelab.build.methods outside the grammar taken as primitives (D20 is in it since 2026-10-28)
@@ -145,14 +152,16 @@ class Space:
     winner loses at every point (evaluate.Scorer), to score any tree of them."""
 
     def __init__(self, store: MapStore, items: list, maps: np.ndarray | None = None,
-                 pixel_median: str = PIXEL_MEDIAN, probes: list[str] = ()):
+                 pixel_median: str = PIXEL_MEDIAN, probes: list[str] = (), alias: dict[str, str] | None = None):
         """`pixel_median`: where each point of the voter grid is drawn, which the maps do
         not depend on (evaluate.Scorer); `probes`: sources of conditions (primitives.Holds)
-        whose maps the conditions `holds` read, not primitives themselves."""
+        whose maps the conditions `holds` read, not primitives themselves; `alias`: {a source:
+        the item of the same maps} (distinct), which a tree may read too."""
         self.store, self.configs, self.side = store, store.configs, side(store.grid)
         self.pixel_median = pixel_median
         self.items = list(items)
         self.index = {item: k for k, item in enumerate(self.items)}
+        self.index |= {source: self.index[item] for source, item in (alias or {}).items()}
         if maps is None:
             maps, ok = store.stacked(self.items)
             if not ok.all():
@@ -686,6 +695,169 @@ def nested_conditions(search: Search, stages: dict, alias: dict) -> Conditions:
     return Conditions(search, trees).unique()
 
 
+class Chains:
+    """Chains of one step repeated, Conditional(c1, A1, Conditional(c2, A2, ... B)), where every
+    step (c, A) is the first with one change: another method in the place of one of its methods,
+    wherever it occurs in the step, or another number of groups or trim of Coarse. Such a chain
+    is one step and a list (yeesearch.complexity), so it is not held to two levels as Nested.
+
+    A family is the steps that are one change apart: every X of "where FPTP elects whom X does,
+    X, else ...". The families are those of the agreements (F == X -> X) of all the items, and
+    of the steps of the best Conditionals. The chain of a family grows from its best first
+    steps, WIDTH of them at a time, by the step that lowers J the most before what is elected at
+    last, which is then chosen again: J is a sum over the steps, as of Nested."""
+
+    def __init__(self, search: Search, stages: dict):
+        self.search, self.trees = search, []
+        self.parts = [Part.of(each) for each in search.space.blocks[:len(search.space.items)]]
+        self.families = self._families(stages)
+
+    def tree(self, row: int, a: int = 0, b: int = 0):
+        return self.trees[row]
+
+    def _families(self, stages: dict) -> list[tuple[list, list[int] | None]]:
+        """[(the steps, the item put into each, None where a number changes)], each family once."""
+        items, index = self.search.space.items, self.search.space.index
+        seeds = [step for stage in stages.values() for step in _steps(stage, CHAIN_SEEDS)]
+        templates = [("if", ("same", other, HOLE), HOLE) for other in items]
+        templates += [("if", ("same", HOLE, other), other) for other in items]
+        templates += [put(step, hole, HOLE) for step in seeds for hole in dict.fromkeys(leaves(step)) if hole in index]
+        out = []
+        for template in dict.fromkeys(templates):
+            filled = [(self._known(put(template, HOLE, item)), k) for k, item in enumerate(items)]
+            out.append(tuple(zip(*((step, k) for step, k in filled if step is not None))))
+        numbers = {}
+        for family in (family for step in seeds for family in _numbers(step)):
+            family = [step for step in map(self._known, family) if step is not None]
+            numbers.setdefault(frozenset(family), family)
+        return out + [(family, None) for family in numbers.values()]
+
+    def _known(self, step):
+        """The step as the space has the maps of all it reads, the trim of two groups, which changes nothing, left
+        out; None where it has not."""
+        space = self.search.space
+        for each in (step, as_tree(json.loads(re.sub(r"(levels=2\)), trim=\d+", r"\1", json.dumps(step))))):
+            if all(leaf in space.index or leaf in space.probe_index for leaf in leaves(each)):
+                return each
+        return None
+
+    @cached_property
+    def swapped(self) -> np.ndarray:
+        """What every item costs in the place of every other one, (P, P)."""
+        return np.array([[after(new, old) for new in self.parts] for old in self.parts], np.float32)
+
+    def run(self, log=None) -> Pool:
+        """The best chains of every family, of each length from 2 to STEPS."""
+        found, start = [], time.perf_counter()
+        for k, (steps, items) in enumerate(self.families):
+            found += self._grown(steps, items)
+            if log is not None and (k % 500 == 0 or k + 1 == len(self.families)):
+                elapsed = time.perf_counter() - start
+                log(f"  chains: {k + 1}/{len(self.families)} families, {elapsed:.0f} s, about "
+                    f"{elapsed / (k + 1) * (len(self.families) - k - 1):.0f} s to go, best J "
+                    f"{min((J for J, _, _ in found), default=np.inf):.5f}")
+        self.trees = [tree for _, _, tree in found]
+        rows = np.arange(len(found))
+        return Pool(np.array([J for J, _, _ in found], np.float32), np.array([raw for _, raw, _ in found], np.float32),
+                    rows, np.zeros_like(rows), np.zeros_like(rows)).sorted()
+
+    def _grown(self, steps: list, items: list[int] | None) -> list[tuple[float, float, object]]:
+        """[(J, J without the cost of the size, tree)] of the best chains of the steps of a family."""
+        search, space = self.search, self.search.space
+        masks = np.array([search.mask(condition) for _, condition, _ in steps])
+        useful = np.flatnonzero(masks.any(axis=1) & ~masks.all(axis=1))
+        if len(useful) < 2:
+            return []
+        steps, masks = [steps[k] for k in useful], masks[useful].astype(np.float32)
+        wins = np.array([space.index[item] for _, _, item in steps])
+        lost = masks * search.L[wins]
+        if items is None:
+            swapped = np.full((len(steps), len(steps)), WORD / UNIT, np.float32)
+        else:
+            mine = np.array(items)[useful]
+            swapped = self.swapped[np.ix_(mine, mine)]
+        has, piece_cost = space.pieces
+        rows = [space.reads(condition) + [space.index[item]] for _, condition, item in steps]
+        own = np.array([has[each].any(axis=0) @ piece_cost + space.rest[each].sum() for each in rows], np.float32)
+        own += BLOCK * (1 + joins(steps[0][1]))  # what the first step costs
+        shared = has[rows[0]].any(axis=0)
+        last = (space.rest[:len(space.items)] + (~shared * piece_cost) @ has[:len(space.items)].T).astype(np.float32)
+
+        def ended(left, before, size):
+            """The states of what is `left` to the last method, chosen here, the best WIDTH first."""
+            tail = left @ search.L.T
+            at = (tail + NODE_COST * last).argmin(axis=1)
+            raw = before + tail[np.arange(len(left)), at]
+            J = raw + NODE_COST * (size + last[at])
+            _, once = np.unique(np.round(raw, 7), return_index=True)  # chains that elect alike
+            order = once[np.argsort(J[once], kind="stable")][:WIDTH]
+            return order, at[order], raw[order], J[order]
+
+        before = lost.sum(axis=1)
+        order, at, raw, J = ended(1 - masks, before, own)
+        chains, left, before, size = [(int(k),) for k in order], 1 - masks[order], before[order], own[order]
+        out = []
+        for _ in range(2, STEPS + 1):
+            gain = left @ lost.T - (left * search.L[at]) @ masks.T  # of each step before the last method
+            more = np.array([swapped[list(chain)].min(axis=0) for chain in chains])
+            gain += NODE_COST * more
+            for row, chain in enumerate(chains):
+                gain[row, list(chain)] = np.inf
+            picks = np.argpartition(gain, min(NEXT, gain.shape[1]) - 1, axis=1)[:, :NEXT]
+            pairs = [(row, int(k)) for row in range(len(chains)) for k in picks[row] if np.isfinite(gain[row, k])]
+            if not pairs:
+                break
+            row, k = np.array(pairs).T
+            after_ = left[row] * (1 - masks[k])
+            before = before[row] + (left[row] * lost[k]).sum(axis=1)
+            size = size[row] + more[row, k]
+            order, at, raw, J = ended(after_, before, size)
+            chains = [(*chains[row[each]], int(k[each])) for each in order]
+            left, before, size = after_[order], before[order], size[order]
+            for each in range(min(CHAINS_KEPT, len(chains))):
+                tree = space.items[at[each]]
+                for step in reversed(chains[each]):
+                    tree = (*steps[step], tree)
+                out.append((float(J[each] + search.constant), float(raw[each] + search.constant), tree))
+        return out
+
+
+HOLE = "?"  # the method of a step of a family that changes
+
+
+def put(tree, old: str, new: str):
+    """The tree with the method `new` in the place of `old`, also in a condition `holds`."""
+    if isinstance(tree, str):
+        return new if tree == old else tree
+    if tree[0] == "holds":
+        return "holds", tree[1].replace(old, new)
+    return tuple(put(part, old, new) if isinstance(part, str | tuple) and k else part for k, part in enumerate(tree))
+
+
+def _numbers(step):
+    """The families of a step by a number of Coarse: for each number of groups and trim in it every other one,
+    wherever it occurs."""
+    text = json.dumps(step)
+    for name, values in (("levels", COARSE_LEVELS), ("trim", grammar.TRIMS)):
+        for value in sorted(set(re.findall(rf"\b{name}=(\d+)", text))):
+            yield [as_tree(json.loads(re.sub(rf"\b{name}={value}\b", f"{name}={each}", text)
+                                      .replace(", trim=0)", ")"))) for each in values]
+
+
+def _steps(stage: tuple, count: int) -> list:
+    """The `count` best steps ("if", condition, item) of the Conditionals of a stage, a comparison's both ways."""
+    conditions, pools, _ = stage
+    pool, items, out = pools["J"], conditions.search.space.items, {}
+    for condition, a, b in zip(pool.condition, pool.a, pool.b):
+        tree = conditions[int(condition)]
+        out.setdefault(("if", tree, items[a]), None)
+        if tree[0] in ("same", "differ"):
+            out.setdefault(("if", negated(tree), items[b]), None)
+        if len(out) >= count:
+            break
+    return list(out)
+
+
 # ---------------------------------------------------------------- the run
 
 
@@ -750,7 +922,7 @@ def run(out: Path, runs: Path = Path("runs"), max_size: int = 8, same_size: floa
     store.compute(sources + probes, workers, log=log)
     items, alias = distinct(store, sources)
     probes = [probe for probe in probes if all(rows.get(probe, -1) >= 0 for rows in store.rows)]
-    space = Space(store, items, pixel_median=pixel_median, probes=probes)
+    space = Space(store, items, pixel_median=pixel_median, probes=probes, alias=alias)
     search = Search(space)
     log(f"library: {len(sources)} methods, {len(items)} of them distinct on {len(store.configs)} configurations "
         f"of {TRAIN_SET} (grid {TRAIN_SIZE}); {len(search.columns)} of {search.active.size} points differ")
@@ -812,6 +984,14 @@ def run(out: Path, runs: Path = Path("runs"), max_size: int = 8, same_size: floa
     nested_pools = nested.run(log=log)
     record["nested"] = {"conditions": len(nested.conditions), "pairs": len(nested),
                         "conditionals": len(nested) * len(items) ** 3, "seconds": round(time.perf_counter() - tick, 1)}
+    chained = []
+    if grammar.CHAINS:
+        tick = time.perf_counter()
+        chains = Chains(search, stages)
+        pool = chains.run(log=log)
+        chained = candidates(space, chains, pool, top_train, NODE_COST)
+        record["chains"] = {"families": len(chains.families), "steps": sum(len(steps) for steps, _ in chains.families),
+                            "seconds": round(time.perf_counter() - tick, 1)}
     (out / "search.json").write_text(json.dumps(record, indent=1))
     train = {}
     for name, cost in COSTS.items():
@@ -824,10 +1004,11 @@ def run(out: Path, runs: Path = Path("runs"), max_size: int = 8, same_size: floa
     for name in ("nested", "nested_raw"):
         train[name] = candidates(space, nested, nested_pools["raw" if name == "nested_raw" else "J"], top_train,
                                  RANKINGS[name])
+    train["chains"] = chained
     (out / "train.json").write_text(json.dumps({name: [_entry(e) for e in entries] for name, entries in train.items()},
                                                indent=1))
     log(f"search done in {(time.perf_counter() - started) / 60:.1f} min; best on {TRAIN_SET}: "
-        + ", ".join(f"{name} {train[name][0]['rank']:.5f}" for name in RANKINGS))
+        + ", ".join(f"{name} {train[name][0]['rank']:.5f}" for name in RANKINGS if train[name]))
     validated = validate(out, train, workers, log, maps, pixel_median)
     report(out, validated, top_test, workers, log, maps, pixel_median)
 
@@ -935,7 +1116,7 @@ def summary_again(out: Path, top: int):
     """summary() from the files of a finished search."""
     validated = json.loads((out / "validation.json").read_text())
     for name in RANKINGS:
-        for entry in validated[name]:
+        for entry in validated.setdefault(name, []):  # of a search of before 2026-12-28, without chains
             entry["tree"] = as_tree(entry["tree"])
     test = json.loads((out / "test.json").read_text())
     summary(out, test["scores"], test["chosen"], validated, test["pixel_median"])

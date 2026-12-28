@@ -5,7 +5,8 @@ The first population is the methods of yeelab.build.methods the grammar can buil
 random trees (ramped half-and-half). Each generation keeps the ELITE best and fills the
 rest with IMMIGRANTS of new random trees and children of parents chosen by tournaments:
 crossover swaps subtrees of the same type, a mutation regrows a subtree, redraws one node
-or hoists a subtree into the place of its ancestor of the same type. A child already in
+or hoists a subtree into the place of its ancestor of the same type; in the coarse
+vocabulary another one repeats a step of a chain with a change (repeat). A child already in
 the population is drawn again, one already scored anywhere in the run is not scored again
 (pool.Archive). Of the methods that err alike on every configuration only the best stays
 in the population, the others are replaced by random trees, so that it does not fill
@@ -31,7 +32,7 @@ from yeelab.build.methods import METHODS
 from yeesearch import grammar
 from yeesearch.complexity import complexity
 from yeesearch.evaluate import SCENARIOS
-from yeesearch.grammar import RULES, Invalid, Node, build_method, from_block, positions, random_tree, replaced
+from yeesearch.grammar import RULES, Invalid, Node, build_method, from_block, positions, put, random_tree, replaced
 from yeesearch.pool import Archive, Workers, append_jsonl, parse, read_jsonl, synced
 
 TRAIN_SIZE = 16
@@ -39,6 +40,7 @@ VALIDATION_SIZE = 24
 ELITE = 5
 TOURNAMENT = 5
 OPERATORS = {"crossover": 0.5, "subtree": 0.3, "point": 0.15, "hoist": 0.05}
+REPEAT = 0.1  # the weight of the operator repeat() beside them, in a vocabulary with chains (grammar.CHAINS)
 IMMIGRANTS = 0.25  # of a generation: new random trees
 RANDOM_DEPTHS = range(3, 9)  # of the random trees, deep enough for Conditionals
 REFILLS = 3  # rounds of random trees replacing the copies in a population
@@ -110,10 +112,26 @@ def hoist(rng: random.Random, node: Node) -> Node:
     return replaced(node, path, rng.choice(below)) if below else node
 
 
+def repeat(rng: random.Random, node: Node) -> Node:
+    """A Conditional's step, its condition and what it elects there, once more after it with
+    one of its methods changed, wherever it occurs in the step: a chain one step longer."""
+    chosen = [(path, inner) for path, inner, _ in positions(node) if inner.rule == "conditional"]
+    if not chosen:
+        return node
+    path, step = rng.choice(chosen)
+    condition, method, last = step.children
+    inside = [*positions(condition, "if"), *positions(method)]
+    old = rng.choice([inner for _, inner, slot in inside if slot == "method"])
+    new = point_mutation(rng, old)
+    again = Node("conditional", (), (put(condition, old, new), put(method, old, new), last))
+    return replaced(node, path, Node("conditional", (), (condition, method, again)))
+
+
 def child(rng: random.Random, population: list[Individual], taken: set[str]) -> tuple[Node, str]:
     """A new valid method not among `taken`, by a random operator."""
+    operators = OPERATORS | ({"repeat": REPEAT} if grammar.CHAINS else {})
     for _ in range(RETRIES):
-        operator = rng.choices(list(OPERATORS), weights=list(OPERATORS.values()))[0]
+        operator = rng.choices(list(operators), weights=list(operators.values()))[0]
         parent = tournament(rng, population).node
         if operator == "crossover":
             node = crossover(rng, parent, tournament(rng, population).node)
@@ -121,6 +139,8 @@ def child(rng: random.Random, population: list[Individual], taken: set[str]) -> 
             node = subtree_mutation(rng, parent)
         elif operator == "point":
             node = point_mutation(rng, parent)
+        elif operator == "repeat":
+            node = repeat(rng, parent)
         else:
             node = hoist(rng, parent)
         if grammar.valid(node):
