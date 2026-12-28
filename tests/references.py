@@ -2,6 +2,7 @@
 point, and random profiles: what the built methods are checked against
 (test_build.py, test_strategic.py, test_judgment.py)."""
 
+from fractions import Fraction
 from functools import cmp_to_key
 from itertools import permutations
 
@@ -143,6 +144,33 @@ def judgment_order(counts):
     grade where they differ; equal values by the lower index."""
     values = [majority_value(row) for row in counts]
     return sorted(range(len(counts)), key=lambda c: values[c], reverse=True)  # stable: ties keep the index
+
+
+def grouped_median(counts):
+    """The median of explicit ballots, counts[k] of them with the grade k and spread evenly
+    from k - 1/2 to k + 1/2: the lowest one where grades no one gives are in the middle."""
+    half, below = Fraction(int(sum(counts)), 2), 0
+    for k, at in enumerate(map(int, counts)):
+        if below + at >= half:
+            return k - Fraction(1, 2) + (half - below) / at
+        below += at
+
+
+def graduated_totals_reference(counts, alive, order):
+    """Tally(ballot, statistic="graduated") of counts (C, L), as many ballots of each candidate,
+    from the definition in build/judgment.py: along `order`, the remaining candidates, each one
+    lower by the smallest gap of a candidate above it and one below; -C for the others."""
+    def gap(a, b):
+        middle = grouped_median(counts[a] + counts[b]) + Fraction(1, 2)  # of the ballots of both
+        more = (counts[b] - counts[a]).tolist()  # of b's with each grade: how many more of them are below it
+        return abs(sum(n * min(max(middle - k, 0), 1) for k, n in enumerate(more))) / int(sum(counts[a]))
+
+    totals = np.full(len(counts), -float(len(counts)))
+    totals[order[0]] = value = 0
+    for place in range(1, len(order)):
+        value -= min(gap(a, b) for a in order[:place] for b in order[place:])
+        totals[order[place]] = value
+    return totals
 
 
 def majority_totals_reference(grades, alive=None):

@@ -8509,6 +8509,10 @@
    14
   ],
   [
+   "graduated",
+   16
+  ],
+  [
    "strongest_paths",
    16
   ],
@@ -8530,6 +8534,7 @@
   "minimax_score": "Highest(Weakest(ScoreComparisons(Score(6, power=1.5))))",
   "star_two_round": "Unbeaten(ScoreComparisons(Score(6, power=1.5)), among=Highest(Tally(Score(6, power=1.5))) | Unbeaten(Margins(Pairwise()), among=Highest(Tally(Plurality()), n=2)))",
   "mj": "Highest(Tally(Score(6, power=1.5), statistic=\"median\"))",
+  "gmj": "Highest(Tally(Score(6, power=1.5), statistic=\"graduated\"))",
   "two_round": "Unbeaten(Margins(Pairwise()), among=Highest(Tally(Plurality()), n=2))",
   "irv": "Eliminate(Tally(Plurality()), how=\"min\")",
   "fptp": "Highest(Tally(Plurality()))",
@@ -8540,6 +8545,9 @@
   "search_5": "Conditional((Eliminate(Tally(BordaCount()), how=\"mean\") == Highest(Tally(Score(6, power=1.5)), among=Highest(Tally(Plurality()), n=2))), when_true=Eliminate(Tally(BordaCount()), how=\"mean\"), when_false=Conditional((Unbeaten(ScoreComparisons(Score(6, power=1.5))) == Highest(Tally(D21(max_positive=2, max_negative=0, ordinal=True)))), when_true=Highest(Tally(D21(max_positive=2, max_negative=0, ordinal=True))), when_false=Highest(Tally(Score(6, power=1.5), statistic=\"median\"), among=Highest(Weakest(Margins(Pairwise())), n=2))))",
   "search_6": "Conditional((Highest(Tally(Score(6, power=1.5)), among=Highest(Tally(Plurality()), n=2)) == Eliminate(Tally(BordaCount()), how=\"mean\")), when_true=Eliminate(Tally(BordaCount()), how=\"mean\"), when_false=Unbeaten(ScoreComparisons(Score(6, power=1.5)), among=Highest(Tally(Score(6, power=1.5), statistic=\"median\"), among=Highest(Tally(Score(6, power=1.5)), n=2)) | Highest(Tally(D21(max_positive=2, max_negative=0, ordinal=True)))))",
   "search_7": "Unbeaten(ScoreComparisons(Score(6, power=1.5), tie_weight=1.0), among=Highest(Tally(Score(6, power=1.5), statistic=\"median\")) | Unbeaten(ScoreComparisons(Score(6, power=1.5))))",
+  "search_7_1": "Unbeaten(ScoreComparisons(Score(6, power=1.5), tie_weight=1.0), among=Highest(Tally(Score(6, power=1.5), statistic=\"median\")) | Highest(Weakest(ScoreComparisons(Score(6, power=1.5)))))",
+  "search_7_2": "Unbeaten(ScoreComparisons(Score(6, power=1.5), tie_weight=1.0), among=Highest(Tally(Score(6, power=1.5), statistic=\"graduated\")) | Unbeaten(ScoreComparisons(Score(6, power=1.5))))",
+  "search_7_3": "Unbeaten(ScoreComparisons(Score(6, power=1.5), tie_weight=1.0), among=Highest(Tally(Score(6, power=1.5), statistic=\"graduated\")) | Highest(Weakest(ScoreComparisons(Score(6, power=1.5)))))",
   "search_8": "Conditional((Highest(Tally(AntiPlurality()), among=Highest(Tally(Plurality()), n=2)) == Highest(Tally(AntiPlurality()), among=Highest(Weakest(ScoreComparisons(Score(6, power=1.5))), n=3))), when_true=Highest(Tally(AntiPlurality()), among=Highest(Tally(Plurality()), n=2)), when_false=Unbeaten(ScoreComparisons(Score(6, power=1.5)), among=Highest(Tally(Score(6, power=1.5), statistic=\"median\"), among=Highest(Tally(Score(6, power=1.5)), n=2)) | Eliminate(Tally(AntiPlurality()), how=\"min\")))"
  },
  "scores": {
@@ -8586,6 +8594,17 @@
    "size": 3.73,
    "better": 0.26521739130434785,
    "worse": 0.7130434782608696
+  },
+  "gmj": {
+   "sincere": 0.022065480769230768,
+   "both_first": 0.020326836538461537,
+   "both_score": 0.02284969230769231,
+   "answered": 0.01825612019230769,
+   "J": 0.02102760754780788,
+   "raw": 0.02063660754780788,
+   "size": 3.91,
+   "better": 0.2956521739130435,
+   "worse": 0.6826086956521739
   },
   "two_round": {
    "sincere": 0.05176276923076924,
@@ -8694,6 +8713,39 @@
    "J": 0.010487348045106341,
    "raw": 0.009669348045106342,
    "size": 8.18,
+   "better": 0.8,
+   "worse": 0.15217391304347827
+  },
+  "search_7_1": {
+   "sincere": 0.0063752163461538456,
+   "both_first": 0.01232308173076923,
+   "both_score": 0.016666134615384614,
+   "answered": 0.0077749663461538455,
+   "J": 0.01043024323547873,
+   "raw": 0.00954824323547873,
+   "size": 8.82,
+   "better": 0.7913043478260869,
+   "worse": 0.1608695652173913
+  },
+  "search_7_2": {
+   "sincere": 0.006383711538461539,
+   "both_first": 0.0118976875,
+   "both_score": 0.015678836538461537,
+   "answered": 0.008456745192307692,
+   "J": 0.010378882693141531,
+   "raw": 0.009542882693141531,
+   "size": 8.36,
+   "better": 0.8043478260869565,
+   "worse": 0.14782608695652175
+  },
+  "search_7_3": {
+   "sincere": 0.006202326923076922,
+   "both_first": 0.011810062500000003,
+   "both_score": 0.016614485576923077,
+   "answered": 0.007702802884615385,
+   "J": 0.010272457063498866,
+   "raw": 0.009372457063498867,
+   "size": 9.0,
    "better": 0.8,
    "worse": 0.15217391304347827
   },

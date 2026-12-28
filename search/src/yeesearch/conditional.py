@@ -93,8 +93,8 @@ CHAIN_SEEDS = 300  # best steps of each kind of condition whose families Chains 
 STEPS = 8  # of a chain at most
 WIDTH, NEXT = 12, 4  # chains of a family grown at a time, and the steps tried after each
 CHAINS_KEPT = 3  # chains of a family and a length kept
-BASELINES = ("star", "minimax_score", "star_two_round", "mj", "search_1", "search_2", "search_3", "search_4",
-             "search_5", "search_6", "search_7", "search_8", "d20")
+BASELINES = ("star", "minimax_score", "star_two_round", "mj", "gmj", "search_1", "search_2", "search_3", "search_4",
+             "search_5", "search_6", "search_7", "search_7_1", "search_7_2", "search_7_3", "search_8", "d20")
 EXTRA = ()  # methods of yeelab.build.methods outside the grammar taken as primitives (D20 is in it since 2026-10-28)
 
 # ---------------------------------------------------------------- trees

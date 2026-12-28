@@ -50,6 +50,7 @@ DEFINED = {  # the methods by the definitions: the winner, or the set of it
     "bucklin": lambda v: defs.bucklin(v, C),
     "score": lambda v: defs.highest(defs.tally(six(v), C), C),
     "mj": lambda v: defs.highest(defs.median(six(v), C), C),
+    "gmj": lambda v: defs.highest(defs.graduated(six(v), C), C),
     "trimmed": lambda v: defs.highest(defs.trimmed(six(v), C, N // 4), C),
     "coarse_3": lambda v: defs.highest(defs.trimmed([defs.coarse(b, C, 3) for b in six(v)], C, N // 4), C),
     "minimax_score": lambda v: defs.highest(defs.weakest(defs.score_comparisons(six(v), C), C), C),

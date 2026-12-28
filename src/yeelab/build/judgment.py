@@ -62,6 +62,22 @@ rest keep it as their quantile q: the lower grade drops to k at t = 1 - F / q wh
 than q give at most k, and elsewhere the upper grade rises above k at t = 1 - S / (1 - q).
 Everything else is as for the median, with F / (2 q) and S / (2 (1 - q)) in the place of
 the smaller share.
+
+Graduated majority judgment (Tally(ballot, statistic="graduated"), Fabre's usual judgment)
+has the same majority grades and another tie-break. The voters who give c its majority grade
+k count as spread evenly from k - 1/2 to k + 1/2, and the median is taken of that:
+
+    k + (above - below) / (2 g[c, k])
+
+with above and below the shares of c's voters who give more than k and less. Both shares
+count, where majority judgment goes by the largest of those of the two candidates. This is a
+number of each candidate, but no total to compare by: it jumps where the voters split evenly
+around scores no one gives, as all do between two candidates, where every score is the top one
+or 0. So the totals are again the order with a gap in shares: with F(x) the share of the voters
+below x, those of every score spread as above, the gap of two candidates is |F_a(x) - F_b(x)| at
+the median x of the voters of both together, where F_a(x) + F_b(x) = 1. It is 0 where their order
+changes, continuous elsewhere, and the order stays while the shares change by less than the gap,
+as above.
 """
 
 import numpy as np
@@ -104,6 +120,36 @@ def _sides(grades, lower, minority, half, quantile):
                 minority[c, k] = (at_most / (2 * quantile * total) if lower[c, k]
                                   else above / (2 * (1 - quantile) * total))
             half[c, k] = (above - at_most) / (2 * total)
+
+
+@njit(inline="always", error_model="numpy")
+def _rank(verdict, gap, alive, order, out):
+    """The totals of a point into out (C,): the candidates marked in alive (C,) in the order of
+    verdict[a, b], who is ahead (1 a, -1 b, 0 a tie), the first 0, each next one lower by the
+    smallest gap of a candidate above its place and one below. order (C,) is room for it."""
+    n = len(out)
+    count = 0  # the remaining candidates, the one ahead first; a tie keeps the lower index first
+    for c in range(n):
+        out[c] = -n  # below every remaining candidate
+        if alive[c]:
+            i = count
+            while i > 0 and verdict[c, order[i - 1]] > 0:
+                order[i] = order[i - 1]
+                i -= 1
+            order[i] = c
+            count += 1
+    total = 0.0
+    for place in range(count):
+        if place > 0:
+            step = np.inf
+            for i in range(place):
+                for j in range(place, count):
+                    step = min(step, gap[order[i], order[j]])
+            below = total - step
+            if below == total and verdict[order[place - 1], order[place]] > 0:
+                below = np.nextafter(total, -np.inf)  # behind by the rule of the lower median alone
+            total = below
+        out[order[place]] = total
 
 
 @njit(cache=True, nogil=True, error_model="numpy")
@@ -172,28 +218,57 @@ def _judge(grades, alive, out, quantile):
                     least = min(least, cost)
                 verdict[a, b], verdict[b, a] = ahead, -ahead
                 gap[a, b] = gap[b, a] = least
-        count = 0  # the remaining candidates, the one ahead first; a tie keeps the lower index first
+        _rank(verdict, gap, alive[p], order, out[p])
+
+
+@njit(cache=True, nogil=True, error_model="numpy")
+def _graduate(grades, alive, out):
+    """graduated_totals for grades (P, C, L) and alive (P, C) into out (P, C).
+
+    Of the voters of c the parts below[c, k] and above[c, k] give less than k and more, and
+    at[c, k] give k. lean[c] is (above - below) / at of its majority grade, from -1 to 1: two
+    candidates are compared by the grade, then by it. Summed from their own ends, so that
+    the few voters of a tail stay exact."""
+    points, n, levels = grades.shape
+    below, at, above = np.zeros((n, levels)), np.empty((n, levels)), np.zeros((n, levels))
+    grade, lean = np.empty(n, dtype=np.int64), np.empty(n)
+    verdict, gap = np.zeros((n, n), dtype=np.int64), np.zeros((n, n))
+    order = np.empty(n, dtype=np.int64)
+    for p in range(points):
         for c in range(n):
-            out[p, c] = -n  # below every remaining candidate
-            if alive[p, c]:
-                i = count
-                while i > 0 and verdict[c, order[i - 1]] > 0:
-                    order[i] = order[i - 1]
-                    i -= 1
-                order[i] = c
-                count += 1
-        total = 0.0
-        for place in range(count):
-            if place > 0:
-                step = np.inf  # the smallest gap of a candidate above the place and one below
-                for i in range(place):
-                    for j in range(place, count):
-                        step = min(step, gap[order[i], order[j]])
-                below = total - step
-                if below == total and verdict[order[place - 1], order[place]] > 0:
-                    below = np.nextafter(total, -np.inf)  # behind by MJ's rule for the same t
-                total = below
-            out[p, order[place]] = total
+            total = 0.0
+            for k in range(levels):
+                total += grades[p, c, k]
+            less = more = 0.0
+            for k in range(levels):
+                at[c, k] = grades[p, c, k] / total
+                below[c, k] = less / total
+                less += grades[p, c, k]
+            for k in range(levels - 1, -1, -1):
+                above[c, k] = more / total
+                more += grades[p, c, k]
+            k = 0
+            while k < levels - 1 and above[c, k] > below[c, k + 1]:  # fewer give at most k: the median is higher
+                k += 1
+            grade[c], lean[c] = k, (above[c, k] - below[c, k]) / at[c, k]  # someone gives the lower median
+        for a in range(n):
+            for b in range(a + 1, n):
+                if not (alive[p, a] and alive[p, b]):
+                    continue
+                # the median of the voters of both together: its grade, and how far up in it, 0 to 1
+                k = 0
+                while k < levels - 1 and above[a, k] + above[b, k] > below[a, k + 1] + below[b, k + 1]:
+                    k += 1
+                part = min(max((1 - below[a, k] - below[b, k]) / (at[a, k] + at[b, k]), 0.0), 1.0)
+                # the shares below it, from the ones below the grade and above it
+                gap[a, b] = gap[b, a] = abs((1 - part) * (below[b, k] - below[a, k])
+                                            + part * (above[a, k] - above[b, k]))
+                if grade[a] != grade[b]:
+                    ahead = 1 if grade[a] > grade[b] else -1
+                else:
+                    ahead = 1 if lean[a] > lean[b] else -1 if lean[a] < lean[b] else 0
+                verdict[a, b], verdict[b, a] = ahead, -ahead
+        _rank(verdict, gap, alive[p], order, out[p])
 
 
 def majority_totals(grades, alive=None, quantile: float = 0.5) -> np.ndarray:
@@ -207,6 +282,18 @@ def majority_totals(grades, alive=None, quantile: float = 0.5) -> np.ndarray:
     Chunks of the points run in parallel threads."""
     if not 0 < quantile < 1:
         raise ValueError(f"the quantile must be between 0 and 1, got {quantile!r}")
+    return _totals(_judge, grades, alive, float(quantile))
+
+
+def graduated_totals(grades, alive=None) -> np.ndarray:
+    """The totals of Tally(ballot, statistic="graduated"), as majority_totals: the order of
+    the graduated majority judgment (the module's last paragraph) and its gaps."""
+    return _totals(_graduate, grades, alive)
+
+
+def _totals(kernel, grades, alive, *settings) -> np.ndarray:
+    """What the compiled kernel makes of the shares grades (..., C, levels) and the
+    candidates marked in alive, (..., C), its chunks in parallel threads."""
     grades = np.ascontiguousarray(grades, dtype=np.float64)
     if grades.ndim < 2 or grades.shape[-1] < 2:
         raise ValueError(f"the shares of every score must be (..., C, levels) with at least 2 levels, "
@@ -220,7 +307,7 @@ def majority_totals(grades, alive=None, quantile: float = 0.5) -> np.ndarray:
     else:
         marked = np.ascontiguousarray(np.broadcast_to(alive, grades.shape[:-1]), dtype=bool).reshape(flat.shape[:2])
     out = np.empty(flat.shape[:2])
-    threads.in_chunks(lambda a, b: _judge(flat[a:b], marked[a:b], out[a:b], float(quantile)), len(flat), CHUNK)
+    threads.in_chunks(lambda a, b: kernel(flat[a:b], marked[a:b], out[a:b], *settings), len(flat), CHUNK)
     return out.reshape(grades.shape[:-1])
 
 

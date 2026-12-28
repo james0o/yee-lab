@@ -264,7 +264,7 @@ def test_anchored_trees_of_known_methods(anchored):
     dominance = Threshold(Dominance(ScoreComparisons(Score(6, power=1.5))), 0.05)
     assert from_block(dominance, "condition") == Node(
         "threshold", (0.05, True), (Node("dominance", (), (Node("score_comparisons", (0.0,), (Node("score", (6,)),)),)),))
-    for name in ("borda", "koth", "schulze", "search_1", "coarse_3"):
+    for name in ("borda", "koth", "schulze", "search_1", "coarse_3", "gmj"):
         assert from_block(METHODS[name]) is None
 
 

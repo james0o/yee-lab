@@ -63,6 +63,15 @@ def median(votes, C):
     return {c: list(grades(c)) for c in C}
 
 
+def graduated(votes, C):
+    def grade(c):
+        given = sorted(v[c] for v in votes)
+        half = len(given) / 2
+        m = given[int(half)]
+        return m + (half - given.index(m)) / given.count(m)  # and 1/2 less, which orders no one
+    return {c: grade(c) for c in C}
+
+
 def margins(voters, C):
     return {(c, e): sum(sign(d[e] - d[c]) for d in voters) for c in C for e in C}
 
@@ -195,7 +204,7 @@ def operations(definition) -> int:
 
 
 OPERATIONS = {definition.__name__: operations(definition) for definition in (
-    plurality, antiplurality, borda, score, coarse, closest, tally, trimmed, median, margins,
+    plurality, antiplurality, borda, score, coarse, closest, tally, trimmed, median, graduated, margins,
     score_comparisons, strongest_paths, weakest, top, lead, dominance, threshold, same, both, some_trim_elects, highest,
     highest_few, drawn, eliminate_lowest, eliminate_mean, unbeaten, king, smith, coalitions, bucklin, conditional,
     union)}

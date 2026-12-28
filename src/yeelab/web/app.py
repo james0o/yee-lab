@@ -370,6 +370,12 @@ METHOD_INFO = {
            "taken out and the medians of the rest compared, here a share of the voters at a "
            "time, since the voters of a pixel are a distribution. With two categories it is "
            "approval voting. The score categories and power use the same sliders as Score."},
+    "gmj": {"label": "Graduated MJ", "description": "Graduated majority judgment: the same grades as "
+            "Majority judgment, and the highest median grade wins as there, but a tie of medians goes by "
+            "how far up in its grade a candidate's median lies: the grade plus half of (the share of the "
+            "voters who give more - the share who give less) / the share who give just it. So both "
+            "shares count, where Majority judgment goes by the largest one alone. With two categories it "
+            "is approval voting. The score categories and power use the same sliders as Score."},
     "trimmed": {"label": "Trimmed mean", "description": "Trimmed mean: a voter scores every "
                 "candidate on the Score ballot. Of the voters of a candidate, in the order of the "
                 "score they give it, the trim slider's percent are taken off each end, and the "
@@ -415,6 +421,16 @@ METHOD_INFO = {
                     "with the most first choices."},
     "star_two_round": {"label": "STAR two-round", "description": "A runoff on the scores of each ballot, as "
                        "STAR's, between the Score winner and the two-round winner."},
+    "search_7_1": {"label": "Search 7.1", "description": "Search 7 with Score minimax as the second "
+                   "finalist: a runoff between the winners of Majority judgment and Score minimax, where "
+                   "voters who gave both the same score count by their ranking. Put together by hand."},
+    "search_7_2": {"label": "Search 7.2", "description": "Search 7 with Graduated MJ in the place of "
+                   "Majority judgment: a runoff between its winner and the candidate who beats every other "
+                   "one on the scores, if there is one, where voters who gave both the same score count by "
+                   "their ranking. Put together by hand."},
+    "search_7_3": {"label": "Search 7.3", "description": "Search 7 with both other finalists: a runoff "
+                   "between the winners of Graduated MJ and Score minimax, where voters who gave both the "
+                   "same score count by their ranking. Put together by hand."},
     "voronoi": {"label": "Voronoi", "description": "The nearest candidate to the pixel, without "
                 "voters: what the ranked methods draw when all voters are at their pixel. With "
                 "pixels at geometric medians it is drawn only where the voters above have one, "
@@ -549,8 +565,8 @@ def _offered(deviation: float) -> float:
 
 # The methods the warm-up runs: one for every compiled kernel and kind of share. The others
 # are built from the same blocks, and running all of them took the start a minute longer.
-WARM = [name for name in ("fptp", "irv", "dac", "nanson", "baldwin", "schulze", "koth", "star", "mj", "trimmed",
-                          "system321", "d21", "d20", "coarse_3", "voronoi") if name in DIAGRAMS]
+WARM = [name for name in ("fptp", "irv", "dac", "nanson", "baldwin", "schulze", "koth", "star", "mj", "gmj",
+                          "trimmed", "system321", "d21", "d20", "coarse_3", "voronoi") if name in DIAGRAMS]
 
 
 def _warm_up():

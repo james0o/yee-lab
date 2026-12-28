@@ -48,7 +48,7 @@ def inside(block) -> dict[str, int]:
     """{definition: its operations} of what is inside a block, not of the blocks it holds."""
     match block:
         case Tally():
-            names = ("median",) if block.statistic == "median" else ("trimmed",) if block.trim else ("tally",)
+            names = ("trimmed" if block.trim else "tally" if block.statistic == "mean" else block.statistic,)
         case Highest():
             names = ("highest_few",) if block.n > 1 else ("highest",)
         case Eliminate():

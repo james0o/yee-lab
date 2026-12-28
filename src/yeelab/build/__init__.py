@@ -39,6 +39,8 @@
     score = Highest(Tally(ballot))
     # majority judgment: the highest median score, ties by Balinski and Laraki's tie-break
     mj    = Highest(Tally(ballot, statistic="median"))
+    # graduated majority judgment: the same medians, ties by how far up its score a median lies
+    gmj   = Highest(Tally(ballot, statistic="graduated"))
     # the mean score of the voters left when 25% are taken off each end: between the two
     iqm   = Highest(Tally(ballot, trim=25))
     # the same, but where the trimmed means tie exactly (the same median, no threshold
@@ -75,8 +77,8 @@
 
     blocks      the blocks, their types (Ballot, CandidateTotals, PairDiffs, PairShares,
                 Winner, Measure, Condition) and how each computes
-    judgment    the majority judgment of a score ballot, compiled: the order and the
-                totals of Tally(ballot, statistic="median")
+    judgment    the majority judgment of a score ballot and the graduated one, compiled: the
+                order and the totals of Tally(ballot, statistic="median") and "graduated"
     strategic   the methods where some of the voters vote strategically: Bullet, Burial,
                 Compromise
     rounds      one round of Eliminate, compiled: who goes at every point

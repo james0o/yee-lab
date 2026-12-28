@@ -553,6 +553,8 @@ def _anchored_totals(block: Tally) -> Node:
         raise _Unknown(repr(block))
     if block.statistic == "median":
         return Node("median_totals", (block.quantile,))
+    if block.statistic != "mean":
+        raise _Unknown(repr(block))
     if not block.trim:
         return Node("mean_totals")
     return Node("low_totals" if block.side == "low" else "trimmed_totals", (block.trim,))

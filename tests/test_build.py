@@ -550,6 +550,7 @@ def test_methods_are_the_expressions_they_print_as():
         "score": Highest(Tally(Score(6, power=1.5))),
         "star": Unbeaten(ScoreComparisons(Score(6, power=1.5)), among=Highest(Tally(Score(6, power=1.5)), n=2)),
         "minimax_score": Highest(Weakest(ScoreComparisons(Score(6, power=1.5)))),
+        "gmj": Highest(Tally(Score(6, power=1.5), statistic="graduated")),
     }
     assert {name: METHODS[name] for name in expected} == expected
     assert set(expected) <= set(TESTED_METHODS)  # in the order of the web UI's groups (methods.GROUPS)
@@ -786,10 +787,11 @@ MARGINS = Margins(Pairwise())
     (lambda: Mix(BY_GAP, BY_MEAN, share=-0.1), ValueError, "Mix share must be between 0 and 1, got -0.1"),
     (lambda: Mix(BY_GAP, BY_MEAN, share=float("nan")), ValueError, "Mix share must be between 0 and 1, got nan"),
     # the statistic of a Tally: the mean or a score ballot's median, by keyword
-    (lambda: Tally(Score(6), statistic="mode"), ValueError, 'Tally statistic must be "mean" or "median", got \'mode\''),
-    (lambda: Tally(Score(6), statistic="Median"), ValueError, "Tally statistic must be \"mean\" or \"median\", got 'Median'"),
-    (lambda: Tally(Score(6), statistic=None), ValueError, 'Tally statistic must be "mean" or "median", got None'),
-    (lambda: Tally(Score(6), statistic=0.5), ValueError, 'Tally statistic must be "mean" or "median", got 0.5'),
+    (lambda: Tally(Score(6), statistic="mode"), ValueError,
+     'Tally statistic must be "mean", "median" or "graduated", got \'mode\''),
+    (lambda: Tally(Score(6), statistic="Median"), ValueError, "got 'Median'"),
+    (lambda: Tally(Score(6), statistic=None), ValueError, "got None"),
+    (lambda: Tally(Score(6), statistic=0.5), ValueError, "got 0.5"),
     (lambda: Tally(Score(6), statistic=("median",)), ValueError, "got ('median',)"),
     (lambda: Tally(Score(6), "median"), TypeError, "positional argument"),
     (lambda: Tally(Plurality(), statistic="median"), TypeError,
@@ -812,6 +814,7 @@ MARGINS = Margins(Pairwise())
      "Lead expects a Tally (its totals are normalised by its ballot), got CandidateTotals: Weakest(Margins(Pairwise()))"),
     (lambda: Top(Tally(Score(6), statistic="median")), ValueError,
      'Top normalises the totals of a mean, and those of a median are only an order: Tally(Score(6), statistic="median")'),
+    (lambda: Top(Tally(Score(6), statistic="graduated")), ValueError, "those of a median are only an order"),
     (lambda: Top(Tally(Plurality())) > 1.5, ValueError,
      "the threshold of Top(Tally(Plurality())) must be a number from 0 to 1, got 1.5"),
     (lambda: Lead(Tally(Plurality())) < -0.1, ValueError, "must be a number from 0 to 1, got -0.1"),

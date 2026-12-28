@@ -17,7 +17,8 @@ Every block has one type of output:
     CandidateTotals  Tally(ballot), Weakest(diffs),     a total of each candidate at a point
                      Tally(ballot, statistic="median"), Tally(ballot, trim=...),
                      Tally(ballot, trim=..., side="low"),
-                     Tally(ballot, statistic="median", quantile=...)
+                     Tally(ballot, statistic="median", quantile=...),
+                     Tally(ballot, statistic="graduated")
     PairShares       Pairwise()                         share of the voters ranking c above e
     PairDiffs        Margins(shares),                   how strongly c beats e (antisymmetric)
                      StrongestPaths(diffs), ScoreComparisons(Score(...))
@@ -68,6 +69,9 @@ Tally(ballot, statistic="median") takes a score ballot's majority judgment inste
 Laraki's tie-break, for the voters of a point as a distribution, not n ballots. Its
 totals are the candidates in that order, the first 0 and each next one lower by the gap
 of its place, so that Highest(Tally(ballot, statistic="median")) is majority judgment.
+Tally(ballot, statistic="graduated") is the graduated majority judgment: the same medians,
+and a tie goes by how far up its median score a candidate's median lies, the voters who
+give it that score spread evenly over it.
 Tally(ballot, trim=t) takes a score ballot's trimmed mean: the mean score of the voters
 left when t percent of them are taken off each end, in the order of the score they give
 the candidate; trim=0 is the mean, and towards 50 it nears the median score (without
@@ -149,7 +153,7 @@ from typing import Literal
 import numpy as np
 from numba import njit
 
-from yeelab.build.judgment import majority_totals
+from yeelab.build.judgment import graduated_totals, majority_totals
 from yeelab.build.rounds import drop_below_mean, drop_lowest
 from yeelab.build.voters import FIRST, PAIRWISE, PROFILE, Graded, Scored, ScoredPairwise, Share, Voters
 from yeelab.score import AVG, CLUSTER, COARSE, DELTA, DHONDT, FINE, HYBRID, KAPPA, MU, POWER, RANGE, VOTES
@@ -158,7 +162,7 @@ from yeelab.voting import CYCLE, descending_coalitions, draw, irv_rounds, remain
 
 Result = tuple[np.ndarray, np.ndarray]  # (winner, margin) or (chosen, margin) at every point
 HOW = ("min", "mean", "all")  # what Eliminate drops each round
-STATISTICS = ("mean", "median")  # what Tally takes of the points the voters give
+STATISTICS = ("mean", "median", "graduated")  # what Tally takes of the points the voters give
 SIDES = ("both", "low")  # the ends of the voters a trim takes off
 # the weight of the mean in a trimmed mean, its tie-break: two candidates with the same
 # median and no threshold inside the trim tie exactly, over whole areas, without it
@@ -975,10 +979,15 @@ class Tally(CandidateTotals):
 
     With statistic="median", quantile=q orders the candidates by the grade at the
     quantile q of their voters instead of the median, 0.5 (judgment.py): the smallest
-    score that at least q of them give at most, with the same tie-break around it."""
+    score that at least q of them give at most, with the same tie-break around it.
+
+    statistic="graduated" is the graduated majority judgment (judgment.py): the highest
+    median score is ahead as with "median", and a tie of medians goes by the score plus
+    half of (the share of the voters above it - the share below) / the share at it. The
+    totals are an order with its gaps as well."""
 
     ballot: Ballot
-    statistic: Literal["mean", "median"] = field(default="mean", kw_only=True)
+    statistic: Literal["mean", "median", "graduated"] = field(default="mean", kw_only=True)
     trim: float = field(default=0, kw_only=True)
     side: Literal["both", "low"] = field(default="both", kw_only=True)
     quantile: float = field(default=0.5, kw_only=True)
@@ -986,7 +995,7 @@ class Tally(CandidateTotals):
     def __post_init__(self):
         _expect(self, self.ballot, Ballot, "a Ballot")
         if not isinstance(self.statistic, str) or self.statistic not in STATISTICS:
-            raise ValueError(f'Tally statistic must be "mean" or "median", got {self.statistic!r}')
+            raise ValueError(f'Tally statistic must be "mean", "median" or "graduated", got {self.statistic!r}')
         if not isinstance(self.side, str) or self.side not in SIDES:
             raise ValueError(f'Tally side must be "both" or "low", got {self.side!r}')
         trim = self.trim
@@ -1010,7 +1019,7 @@ class Tally(CandidateTotals):
     @property
     def graded(self) -> bool:
         """Whether the totals read the shares of every score (Ballot.grades), not the mean."""
-        return self.statistic == "median" or self.trim != 0
+        return self.statistic != "mean" or self.trim != 0
 
     @property
     def needs(self) -> frozenset[Share]:
@@ -1024,6 +1033,8 @@ class Tally(CandidateTotals):
         """CandidateTotals (..., C) among the candidates marked in alive (..., C), all for None."""
         if self.statistic == "median":
             return majority_totals(self.ballot.grades(voters), alive, self.quantile)
+        if self.statistic == "graduated":
+            return graduated_totals(self.ballot.grades(voters), alive)
         if self.trim:
             return _trimmed(self.ballot.grades(voters), self.trim, alive, low=self.side == "low")
         return self.ballot.tally(voters, alive)
@@ -1090,7 +1101,7 @@ class _Normalised(Measure):
 
     def __post_init__(self):
         _expect(self, self.totals, Tally, "a Tally (its totals are normalised by its ballot)")
-        if self.totals.statistic == "median":
+        if self.totals.statistic != "mean":
             raise ValueError(f"{type(self).__name__} normalises the totals of a mean, and those of a median are "
                              f"only an order: {self.totals!r}")
 
@@ -1626,7 +1637,7 @@ class Eliminate(Winner):
             _expect(self, self.totals, CandidateTotals, "CandidateTotals")
         else:
             _expect(self, self.totals, Tally, "a Tally (it tallies the remaining candidates again)")
-            if self.how == "mean" and self.totals.statistic == "median":
+            if self.how == "mean" and self.totals.statistic != "mean":
                 raise ValueError(f'{name} how="mean" takes the mean of the totals, and those of a median are '
                                  f'only an order: {self.totals!r}')
         until = self.until

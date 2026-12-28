@@ -1651,6 +1651,35 @@ $k$ at $t = 1 - S(k) slash (1 - q)$, with $S = 1 - F$. The order and its gaps ar
 those above with $F slash (2 q)$ and $S slash (2 (1 - q))$ in the place of the smaller of
 the two shares, which they are at $q = 1 slash 2$.
 
+*Graduated majority judgment* (`gmj`, `Tally(ballot, statistic="graduated")`) has the same
+majority grades and another tie-break, the usual judgment of Fabre (Tie-breaking the
+highest median, 2021). Of the voters of $c_i$, the share $p_i = S_i (alpha_i)$ gives more
+than its majority grade, $q_i = F_i (alpha_i - 1)$ less, and $1 - p_i - q_i$ just it. The
+highest
+
+$ m_i = alpha_i + (p_i - q_i) / (2 (1 - p_i - q_i)) $ <eq-gmj>
+
+wins. The last term is at most $1 slash 2$ either way, so a higher majority grade is still
+ahead: $m_i$ is the median where the voters who give $k$ are spread evenly from
+$k - 1 slash 2$ to $k + 1 slash 2$, the median of grouped data. Majority judgment goes by
+the largest of the shares $p_i$, $q_i$, $p_j$ and $q_j$ of two tied candidates alone, the
+smallest $t_k$ above; here the two of a candidate make up for each other. With the median 3
+for both, 30 % below it and 40 % above it for one candidate, 41 % below and 42 % above for
+the other, majority judgment elects the second for its 42 %, and the graduated one the first
+($3.17$ against $3.03$). On the diagram of @fig-mj it has another winner than majority
+judgment on 1.2 % of the square with six levels, 2.2 % with three and 0.6 % with eleven.
+
+$m_i$ is a number of each candidate, but no total to draw borders by: it jumps where the
+voters split evenly around scores no one gives. With two candidates that is their whole
+border, as every voter gives one the top score and the other 0. So the totals are an order
+with gaps here too. Let
+$G_i (x)$ be the share of the voters of $c_i$ below $x$, spread as above, and $x_(i j)$ the
+median of the voters of both together, $G_i (x_(i j)) + G_j (x_(i j)) = 1$. The gap is
+$gamma_(i j) = |G_i (x_(i j)) - G_j (x_(i j))|$. It is continuous, 0 where the order of the
+two changes, and while no candidate's shares change by as much in all, every $G$ moves by
+less than half of it, so at $x_(i j)$ both stay on their sides of $1 slash 2$ and keep their
+order.
+
 == Trimmed mean (`Tally(ballot, trim=t)`) <sec-trimmed>
 
 Between the mean of Score and the median of majority judgment lies the trimmed mean: of

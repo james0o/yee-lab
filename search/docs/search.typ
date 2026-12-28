@@ -534,3 +534,8 @@ choices agrees with it, else a runoff on the scores of each ballot between the h
 median score of the two best by mean score and D20's winner. `search_7`: the runoff of
 `search_1` between the majority judgment and the Condorcet winner of the score comparisons,
 counting each ballot's ranking where its scores tie.
+
+`search_7_1`, `search_7_2` and `search_7_3` were not found but put together by hand: `search_7`
+with other finalists. The first takes `minimax_score` for the Condorcet winner of the score
+comparisons, which it elects where there is one, and someone in a cycle too; the second the
+graduated majority judgment (`gmj`) for the majority judgment; the third both.

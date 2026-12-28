@@ -53,6 +53,9 @@ score = Highest(Tally(score_ballot))
 # majority judgment on the same ballot: the highest median score, a tie of medians by
 # Balinski and Laraki's tie-break for the voters of a point as a distribution
 mj = Highest(Tally(score_ballot, statistic="median"))
+# graduated majority judgment: the same medians, and a tie of them by the median score plus half
+# of (the share of the voters above it - the share below) / the share at it
+gmj = Highest(Tally(score_ballot, statistic="graduated"))
 # the trimmed mean of the same ballot: the mean score of the voters left when TRIM % of
 # them are taken off each end, between score (0) and majority judgment (50)
 TRIM = 25  # the web UI's default
@@ -108,7 +111,8 @@ search_3 = Unbeaten(ScoreComparisons(score_ballot), among=condorcet | dac)
 # found by the exhaustive search of the methods up to 8 blocks (search/, run 2026-10-27-conditional):
 # the higher mean score of DAC's winner and the Condorcet winner of the score comparisons
 search_4 = Highest(Tally(score_ballot), among=dac | Unbeaten(ScoreComparisons(score_ballot)))
-FOUND = ("search_1", "search_2", "search_3", "search_4", "search_5", "search_6", "search_7", "search_8")  # 5-8 below d20
+FOUND = ("search_1", "search_2", "search_3", "search_4", "search_5", "search_6",  # those from 5 on are below d20
+         "search_7", "search_7_1", "search_7_2", "search_7_3", "search_8")
 
 star_two_round = Unbeaten(ScoreComparisons(score_ballot), among= score | two_round)
 finalists = Conditional(
@@ -152,6 +156,13 @@ search_6 = Conditional(
 # Condorcet winner of the score comparisons
 search_7 = Unbeaten(ScoreComparisons(score_ballot, tie_weight=1.0),
                     among=mj | Unbeaten(ScoreComparisons(score_ballot)))
+# search_7 with other finalists, put together by hand, not by the search: score minimax, which
+# elects that Condorcet winner where there is one and someone in a cycle too; the graduated
+# majority judgment in the place of MJ; and both
+search_7_1 = Unbeaten(ScoreComparisons(score_ballot, tie_weight=1.0), among=mj | minimax_score)
+search_7_2 = Unbeaten(ScoreComparisons(score_ballot, tie_weight=1.0),
+                      among=gmj | Unbeaten(ScoreComparisons(score_ballot)))
+search_7_3 = Unbeaten(ScoreComparisons(score_ballot, tie_weight=1.0), among=gmj | minimax_score)
 # found by the search of 2026-10-29 (search/, run 2026-10-29-gp: as above, and the web UI's
 # Setup 2 and Setup 3 weighing three times, a method burying worse than search_6 there
 # paying more): of the two with the most first choices, the one fewest voters rank last,
@@ -283,7 +294,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
     "Borda": ("borda", "baldwin", "nanson"),
     "Condorcet": ("condorcet", "schulze", "minimax", "black", "koth", "resistant"),
     "Score": ("score", "star", "minimax_score", "system321", "d21", "d20"),
-    "Median and trimmed scores": ("mj", "quantile_40", "quantile_60", "trimmed", "trimmed_low", "coarse_3",
+    "Median and trimmed scores": ("mj", "gmj", "quantile_40", "quantile_60", "trimmed", "trimmed_low", "coarse_3",
                                   "coarse_2"),
     "Sketches (built by hand)": SKETCHES,
     "Found by search": FOUND,

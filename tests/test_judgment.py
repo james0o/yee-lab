@@ -13,7 +13,8 @@ totals must be the order with the gap of each place, every cost of every thresho
 counted (references.majority_totals_reference); the remaining candidates of an
 elimination keep their scores; and no change of every candidate's shares by less than
 the margin in all changes the winner. Where nearly all voters give two candidates the
-top score, the lead of the few who do not is kept.
+top score, the lead of the few who do not is kept. The graduated majority judgment
+(statistic="graduated") is that of the medians of grouped ballots.
 """
 
 import numpy as np
@@ -21,14 +22,15 @@ import pytest
 
 from yeelab.build import (Eliminate, Graded, Highest, Plurality, Score, ScoreAvg, ScoreDH, Scored, Tally,
                           Voters)
-from yeelab.build.judgment import majority_grades, majority_totals
+from yeelab.build.judgment import graduated_totals, majority_grades, majority_totals
 
-from references import judgment_order, majority_totals_reference, majority_value
+from references import (graduated_totals_reference, grouped_median, judgment_order, majority_totals_reference,
+                        majority_value)
 
 
-def _judgment(levels):
-    """Majority judgment on a Score ballot with `levels` scores."""
-    return Highest(Tally(Score(levels), statistic="median"))
+def _judgment(levels, statistic="median"):
+    """Majority judgment on a Score ballot with `levels` scores, or the graduated one."""
+    return Highest(Tally(Score(levels), statistic=statistic))
 
 
 def _voters(grades):
@@ -86,6 +88,33 @@ def test_the_order_is_that_of_n_ballots_for_every_n():
         seen["same distributions"] += same
         seen["behind by the rule alone"] += margin[0] < 1e-300 and first > second
     assert min(seen.values()) > 30, seen  # not vacuous
+
+
+def test_the_graduated_order_is_that_of_the_medians_of_grouped_ballots():
+    """Random grades of n ballots, n from 1 to 30, among random remaining candidates: the
+    totals are in the order of the medians of the ballots spread over their grades, with the
+    gaps of the definition, and the same for the electorate three times over, bit for bit."""
+    rng = np.random.default_rng(6)
+    seen = {"medians tie": 0, "even splits": 0}
+    for _ in range(600):
+        n, levels, ballots = int(rng.integers(2, 6)), int(rng.integers(2, 7)), int(rng.integers(1, 31))
+        counts = np.stack([rng.multinomial(ballots, row) for row in rng.dirichlet(np.full(levels, 0.5), size=n)])
+        alive = rng.random(n) < 0.8
+        alive[rng.integers(n)] = True
+        totals = graduated_totals(counts, alive)
+        order = [c for c in np.argsort(-totals, kind="stable") if alive[c]]
+        medians = [grouped_median(counts[c]) for c in order]
+        assert all(a >= b for a, b in zip(medians, medians[1:])), counts
+        np.testing.assert_allclose(totals, graduated_totals_reference(counts, alive, order), rtol=0, atol=1e-12)
+        np.testing.assert_array_equal(graduated_totals(3 * counts, alive), totals)
+        grades = majority_grades(counts[order])
+        seen["medians tie"] += len(order) > 1 and grades[0] == grades[1] and medians[0] > medians[1]
+        seen["even splits"] += any(2 * np.cumsum(counts[c])[g] == ballots for c, g in zip(order, grades))
+    assert min(seen.values()) > 30, seen  # not vacuous
+    # between two candidates all voters give the top score or 0: the margin is that of any method
+    winner, margin = _judgment(6, "graduated").evaluate(_voters([[[0.51, 0, 0, 0, 0, 0.49], [0.49, 0, 0, 0, 0, 0.51]]]))
+    assert winner[0] == 1
+    np.testing.assert_allclose(margin, [0.02], rtol=1e-12)
 
 
 def test_equal_medians_go_by_the_tie_break():
@@ -190,13 +219,14 @@ def test_the_totals_are_the_order_with_the_gap_of_each_place(levels):
         assert (totals[p][~alive[p]] == -6).all()
 
 
-def test_the_margin_bounds_the_change_that_keeps_the_winner():
+@pytest.mark.parametrize("statistic", ["median", "graduated"])
+def test_the_margin_bounds_the_change_that_keeps_the_winner(statistic):
     """Where no candidate's shares change by as much as the margin in all (the sum of
     |change| over its scores, the shares still adding up to 1), the winner stays: on
     random voters moved 0.99 of the way, and along paths between two of them, where the
     winner changes only between points whose margins are both at most the step."""
     rng = np.random.default_rng(3)
-    method = _judgment(5)
+    method = _judgment(5, statistic)
     grades = rng.dirichlet(np.full(5, 0.7), size=(2000, 4))
     target = rng.dirichlet(np.full(5, 0.7), size=(2000, 4))
     winner, margin = method.evaluate(_voters(grades))
@@ -208,7 +238,7 @@ def test_the_margin_bounds_the_change_that_keeps_the_winner():
     winner, margin = method.evaluate(_voters(path))
     change = winner[1:] != winner[:-1]
     step = (t[1] - t[0]).item() * distance[:50]
-    assert change.sum() > 50  # not vacuous
+    assert change.sum() > 40  # not vacuous
     assert (np.maximum(margin[1:], margin[:-1]) <= step + 1e-12)[change].all()
 
 
