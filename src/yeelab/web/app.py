@@ -179,8 +179,9 @@ def _drawn(method: Winner) -> Winner:
 SCORE_METHODS = {name: _score_ballots(method) for name, method in MARGINS.items()}
 SCORE_METHODS = {name: ballots for name, ballots in SCORE_METHODS.items() if ballots}
 SCORE_COMPARISON_METHODS = {name: _score_comparisons(method) for name, method in MARGINS.items()}
+# not a method that sets a tie weight itself: the slider would draw another one than it is listed as
 SCORE_COMPARISON_METHODS = {name: comparisons for name, comparisons in SCORE_COMPARISON_METHODS.items()
-                            if comparisons}
+                            if comparisons and not any(comparison.tie_weight for comparison in comparisons)}
 TRIM_METHODS = [name for name, method in MARGINS.items() if _trims(method)]
 # the methods that can show the draws of their trimmed means (_drawn): those that are the
 # highest trimmed mean itself, not those that take one in a condition
@@ -681,7 +682,8 @@ def diagram_regions(request: DiagramRequest):
     if request.method in SCORE_METHODS or request.method in SCORE_COMPARISON_METHODS:
         method = _trim_settings(MARGINS[request.method], request.trim)
         method = _score_ballot_settings(method, request.levels, request.power)
-        method = _score_comparison_settings(method, request.tie_weight)
+        if request.method in SCORE_COMPARISON_METHODS:
+            method = _score_comparison_settings(method, request.tie_weight)
         if request.draws and request.method in DRAW_METHODS:
             method = _drawn(method)
     else:

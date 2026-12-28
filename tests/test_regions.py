@@ -306,6 +306,9 @@ def test_config_lists_every_method():
     assert [name for name in config["score_comparisons"] if name in TESTED_METHODS] == [
         "star", "minimax_score", "system321"]
     assert config["tie_weight"] == 0 and config["tie_weight_step"] == 0.05
+    # the slider is not of a method that sets a tie weight itself, which is drawn as it is listed
+    assert all(("tie_weight" in repr(method)) is not (name in config["score_comparisons"])
+               for name, method in MARGINS.items() if "ScoreComparisons" in repr(method))
     assert config["spread_power"] == 2.0
     assert config["spread_powers"] == [2.0]  # only rms: the UI shows no slider and no power
     assert config["spread"]["label"] == "RMS distance from median" and "P" not in config["spread"]["tex"]
@@ -366,6 +369,9 @@ def test_runoff_tie_weight_is_applied_to_nested_score_comparisons():
         json.dumps(regions(expected, CANDIDATES.tolist(), MODELS[0], 64))
     )
     assert client.post("/api/regions", json={**request, "tie_weight": 1.1}).status_code == 422
+    for name in [name for name, method in MARGINS.items() if "tie_weight" in repr(method)][:1]:  # keeps its own
+        own = client.post("/api/regions", json={"candidates": CANDIDATES.tolist(), "method": name, "grid": 64})
+        assert own.json()["regions"] == json.loads(json.dumps(regions(name, CANDIDATES.tolist(), MODELS[0], 64)))
 
 
 def test_fixed_score_levels_ignore_category_slider_but_keep_power_slider():
