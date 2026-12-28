@@ -1,7 +1,8 @@
 # yee-search
 
 Searches for voting methods built from yee-lab's blocks that stay close to the nearest
-candidate both when everyone votes sincerely and when 30 % of the voters bury.
+candidate both when everyone votes sincerely and when 30 % of the voters bury, by more
+than one model of how they would.
 
 A separate uv project with its own lock and venv, so that yee-lab itself does not depend
 on what the search needs.
@@ -27,6 +28,6 @@ A run directory holds `evals.jsonl` (every method scored on the training set),
 `validation.jsonl`, `generations.jsonl`, `hall.json` and the report.
 
 `conditional` enumerates every method of the grammar up to 8 blocks, computes once where
-each one elects whom on every configuration (sincerely and buried), and scores every
-Conditional of two of them from those maps (`yeesearch.conditional`); its directory
+each one elects whom on every configuration (sincerely and buried in each way), and scores
+every Conditional of two of them from those maps (`yeesearch.conditional`); its directory
 holds the maps, `train.json`, `validation.json`, the test report and `summary.md`.

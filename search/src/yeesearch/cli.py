@@ -26,19 +26,18 @@ def gp(out: Path = typer.Option(..., help="directory of the run; an existing one
                                                  "(of each ranking) join the first generation of a new run, with "
                                                  "the library's known methods and random ones; ignored when the run "
                                                  "continues one in --out"),
-       plain: bool = typer.Option(False, help="only the plain vocabulary (grammar.restrict_to_plain), without the "
-                                              "rivals of the training set; give it again to continue such a run"),
-       coarse: bool = typer.Option(False, help="only the coarse vocabulary (grammar.restrict_to_coarse), without "
-                                               "the rivals; give it again to continue such a run"),
-       anchored: bool = typer.Option(False, help="only the anchored vocabulary (grammar.restrict_to_anchored), "
-                                                 "without the rivals; give it again to continue such a run"),
+       plain: bool = typer.Option(False, help="only the plain vocabulary (grammar.restrict_to_plain); give it again "
+                                              "to continue such a run"),
+       coarse: bool = typer.Option(False, help="only the coarse vocabulary (grammar.restrict_to_coarse); give it "
+                                               "again to continue such a run"),
+       anchored: bool = typer.Option(False, help="only the anchored vocabulary (grammar.restrict_to_anchored); give "
+                                                 "it again to continue such a run"),
        extra: bool = typer.Option(False, help="with --coarse, D20, DAC and KOTH too")):
     """Genetic programming over the grammar, against burial by 30 % of the voters."""
     from yeesearch.gp import run
 
-    vocabulary = _vocabulary(plain, coarse, extra, anchored)
-    run(out, hours, population, workers, seed, timeout, generations, _time(until) if until else None, seed_from,
-        "free" if vocabulary else "train")
+    _vocabulary(plain, coarse, extra, anchored)
+    run(out, hours, population, workers, seed, timeout, generations, _time(until) if until else None, seed_from)
 
 
 def _vocabulary(plain: bool, coarse: bool, extra: bool, anchored: bool = False) -> str | None:
@@ -158,7 +157,7 @@ def find(run: Path = typer.Argument(..., help="directory of a GP run, or a file 
     from rich.table import Table
     from rich.text import Text
 
-    from yeesearch.table import find as found_in, highlighted, layout, matchers, row, write_table
+    from yeesearch.table import COLUMNS, find as found_in, highlighted, layout, matchers, row, write_table
 
     table_path = run if run.is_file() else run / "methods.py"
     if not table_path.exists():
@@ -167,6 +166,7 @@ def find(run: Path = typer.Argument(..., help="directory of a GP run, or a file 
     alias_lines, found = found_in(table_path, patterns, regex)
     shown = found if limit == 0 else found[:limit]
     matches = [match.pattern for match in matchers(patterns, regex)]
+    rows = [(rank, *row(line)) for rank, line in shown]
 
     def write():
         if aliases:
@@ -174,10 +174,9 @@ def find(run: Path = typer.Argument(..., help="directory of a GP run, or a file 
                 console.print(highlighted(line), soft_wrap=True)
         table = Table(box=box.SIMPLE_HEAD, show_lines=True, header_style="bold", pad_edge=False)
         table.add_column("method", overflow="fold", ratio=1)
-        for name in ("J(0.3)", "sincere", "burial", "size", "#"):
+        for name in (*COLUMNS[len(rows[0][1]) if rows else 5], "#"):
             table.add_column(name, justify="right", style="dim" if name == "#" else "cyan", no_wrap=True)
-        for rank, line in shown:
-            *numbers, method = row(line)
+        for rank, numbers, method in rows:
             table.add_row(highlighted(layout(method), matches), *numbers, str(rank))
         console.print(table)
         console.print(Text(f"{len(found)} methods match" + (f", the best {len(shown)} shown" if len(shown) < len(found)

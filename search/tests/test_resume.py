@@ -1,5 +1,6 @@
 """A run survives a power cut: what it wrote loads without the line cut off, the next line
-does not join it, two runs never work in one directory, and a run past its end does nothing."""
+does not join it, two runs never work in one directory, one never goes on with the scores of
+another J, and a run past its end does nothing."""
 
 import fcntl
 import json
@@ -32,6 +33,13 @@ def test_one_run_at_a_time_in_a_directory(tmp_path):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         with pytest.raises(SystemExit, match="another run"):
             gp.run(tmp_path, hours=1)
+
+
+def test_a_run_scored_by_another_J_is_not_continued(tmp_path):
+    entry = {"method": "Highest(Tally(Plurality()))", "J": 0.001, "errors": {"sincere": [0.1], "poll": [0.1]}}
+    (tmp_path / "evals.jsonl").write_text(json.dumps(entry) + "\n")
+    with pytest.raises(SystemExit, match="another J"):
+        gp.run(tmp_path, hours=1)
 
 
 def test_a_run_past_its_end_does_nothing(tmp_path):

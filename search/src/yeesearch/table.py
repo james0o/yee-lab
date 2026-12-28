@@ -1,7 +1,12 @@
 """Every method a run scored, best first, as a Python file to read and search (Ctrl+F) in
-an editor: a line (J, sincere, burial, size, method) each, the methods written short, a
-subtree that is a method of yeelab.build.methods by its name (fptp, nanson, star, ...) and
-the frequent ones without a name by the ALIASES defined at the top of the file."""
+an editor: a line (J, sincere, both, answered, size, method) each, the methods written
+short, a subtree that is a method of yeelab.build.methods by its name (fptp, nanson, star,
+...) and the frequent ones without a name by the ALIASES defined at the top of the file.
+
+The runs of before 2026-12-28 scored one burial only, both camps against the two with the
+most first choices, and J was of that: it does not compare with that of later runs. Their
+burial error is written as `both`, and the files written then, of one number less, are
+read as they are (row)."""
 
 import re
 from pathlib import Path
@@ -23,6 +28,10 @@ ALIASES = {  # the subtrees the search uses most that have no name in yeelab.bui
     "top2": 'Highest(Tally(Plurality()), n=2)',
     "top3": 'Highest(Tally(Plurality()), n=3)',
 }
+
+
+COLUMNS = {5: ("J(0.3)", "sincere", "both", "answered", "size"),  # the numbers of a line, by how many there are
+           4: ("J(0.3)", "sincere", "burial", "size")}
 
 
 def _names() -> list[tuple[re.Pattern, str]]:
@@ -63,10 +72,12 @@ def write_table(runs: list[Path], out: Path, max_j: float | None = None) -> int:
         file.write(f"# {', '.join(str(run) for run in runs)}: {len(entries)} methods scored on the training set,"
                    " best first\n# names: the methods of yeelab.build.methods and these\n\n")
         file.writelines(f"{name} = {text}\n" for name, text in aliases)
-        file.write('inf = float("inf")  # failed\n\n#  J(0.3)   sincere   burial   size\n')
+        file.write('inf = float("inf")  # failed\n\n#  J(0.3)   sincere      both  answered  size\n')
         for entry in entries:
+            if "burial" in entry:
+                entry = entry | {"both": entry["burial"]}
             numbers = ", ".join(f"{entry[key]:8.6f}" if key in entry else "    None"
-                                for key in ("J", "sincere", "burial"))
+                                for key in ("J", "sincere", "both", "answered"))
             file.write(f"({numbers}, {entry.get('size', 0):3d}, {short(entry['method'])})\n")
     return len(entries)
 
@@ -174,10 +185,10 @@ def layout(method: str, indent: int = 0) -> str:
     return out + ")"
 
 
-def row(line: str) -> tuple[str, str, str, str, str]:
-    """(J, sincere, burial, size, method) of a line of write_table(), as written."""
-    numbers, method = line[1:-1].split(", ", 4)[:4], line[1:-1].split(", ", 4)[4]
-    return (*(number.strip() for number in numbers), method)
+def row(line: str) -> tuple[list[str], str]:
+    """(the numbers, the method) of a line of write_table(), as written (COLUMNS)."""
+    numbers, method = re.fullmatch(r"\(((?: *(?:[\d.]+|inf|None), )+)(.*)\)", line).groups()
+    return [number.strip() for number in numbers.split(",")[:-1]], method
 
 
 def matchers(patterns: list[str], regex: bool = False) -> list[re.Pattern]:

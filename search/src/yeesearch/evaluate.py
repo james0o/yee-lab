@@ -1,34 +1,42 @@
 """The objective of the search: how far a method's winners are from the nearest candidate,
 sincerely and where 30 % of the voters bury, over a set of configurations; lower is better.
 
-    J = trimmed weighted mean over configurations k of (SINCERE e_k(m) + BURIED b_k(m)) + NODE_COST size(m)
+    J = trimmed mean over configurations k of sum over SCENARIOS s of WEIGHTS[s] e_ks(m) + NODE_COST size(m)
 
-the weight of a configuration 1 but for the configurations of the web UI the search is to
-get right (configs.focus_configs), which are never trimmed either. On those a method must
-bury no worse than a rival (Config.rival), a hard rule: with
+No one knows how voters would bury, and a method searched for against one model of burial
+may be good against that one only. So the scenarios are a third sincere voters and two
+thirds different burials (scenarios):
 
-    behind(m) = sum over them of max(0, b_k(m) / b_k(rival) - 1),
+    sincere     no one buries
+    both_first  a stress test: 30 % of both camps bury at every point, also where that does
+                not pay, against the two candidates with the most first choices (Burial's
+                default poll, the burial of the web UI as it starts)
+    both_score  the same against the two with the highest mean scores (SCORE_POLL)
+    answered    30 % of a camp bury only where that pays and the camp of the winner has no
+                answer to it (Burial only_if_pays, answered), against the two with the
+                highest mean scores
 
-a method behind its rivals gets RIVAL_HARD + behind(m) added to J, so that it ranks below
-every method that is not, and those behind among themselves by how far (the genetic
-programming keeps a slope to climb); the report shows only those with behind(m) = 0.
+The frontrunners are the same for every method, so that all are scored at the same points
+in the same scenario; the mean score names nearly those that the method's own count does.
 
 size(m) the complexity of m (grammar.complexity): its distinct blocks, a method used
 twice (in a condition and in a branch) paid for once, but not the totals and unions every
 method needs, more for Conditionals nested in Conditionals, and one more for every among=
 each time it occurs.
 
-e_k is the error of the method over the error of a random winner, REGION of it that on
+e_ks is the error of the method over the error of a random winner, REGION of it that on
 the focus region of the Yee diagram of k (around the candidates) and WHOLE of it that on
 the whole diagram (yeelab.margin.metrics.voronoi_agreement with cycles="worst": a point
 without a winner counts as won by the farthest candidate), each point of the voter grid
-drawn at the geometric median of its voters as the web UI starts (PIXEL_MEDIAN), and b_k
-that error where 30 % of the voters bury against the frontrunners of Burial's default
-poll, the two with the most first choices: the burial of the web UI. The mean leaves out
-the TRIM of the configurations the method does best on and the TRIM it does worst on, so
-that a few configurations do not decide it. A method that fails or takes too long scores
-inf (yeesearch.pool)."""
+drawn at the geometric median of its voters as the web UI starts (PIXEL_MEDIAN). The mean
+leaves out the TRIM of the configurations the method does best on and the TRIM it does
+worst on, so that a few configurations do not decide it. A method that fails or takes too
+long scores inf (yeesearch.pool).
 
+What a method elects in the burials follows from what it elects where the voters vote in
+one of five ways (STATES, elected)."""
+
+import math
 from collections import OrderedDict
 from copy import copy
 from dataclasses import dataclass, field, fields, replace
@@ -37,8 +45,9 @@ from itertools import count
 
 import numpy as np
 
-from yeelab.build import Burial, Winner
+from yeelab.build import Burial, Highest, Tally, Winner
 from yeelab.build.blocks import Block, Condition
+from yeelab.build.methods import score_ballot
 from yeelab.build.strategic import POLL, burying
 from yeelab.build.voters import FIRST, PAIRWISE, PROFILE, Ballots, Voters
 from yeelab.margin import regions, shares
@@ -53,22 +62,41 @@ NEEDS = grammar_needs()  # the shares cached for every configuration
 shares.keep_ballots(max(shares.BALLOT_TABLES, 2 + sum(isinstance(share, Ballots) for share in NEEDS)))
 
 SHARE = 0.3  # of the voters who bury
-SCENARIOS = ("sincere", "poll")  # "poll": burying against the frontrunners of Burial's default poll
-SINCERE, BURIED = 0.25, 0.75  # the burial error matters most (2026-10-28; 0.4 and 0.6 before)
+SCORE_POLL = Highest(Tally(score_ballot), n=2)  # the two with the highest mean scores
+# of each scenario in J (2026-12-28; before 0.25 sincere and 0.75 both_first, and no worse there than search_6)
+WEIGHTS = {"sincere": 1 / 3, "both_first": 1 / 6, "both_score": 1 / 6, "answered": 1 / 3}
+SCENARIOS = tuple(WEIGHTS)
+# how the voters vote in each state: sincerely, or burying against the frontrunners of a poll, those of both camps
+# (None) or only those of the camp of the first or of the second frontrunner
+STATES = ((None, None), (POLL, None), (SCORE_POLL, None), (SCORE_POLL, 0), (SCORE_POLL, 1))
 NODE_COST = 0.0001  # per block: 15 blocks cost 0.0015, a tenth of a typical J (0.0003 before 2026-10-28)
 TRIM = 0.05  # of the configurations left out of J's mean at each end, for each method
 PIXEL_MEDIAN = "geometric"  # where a point of the voter grid is drawn: as the web UI starts (Scorer)
 REGION, WHOLE = 0.8, 0.2  # of the error around the candidates and on the whole diagram (2026-10-28; 1 and 0 before)
-SCORER = f"{PIXEL_MEDIAN}-whole{WHOLE:g}"  # what the errors depend on: caches of errors are kept apart by it
-RIVAL_HARD = 1.0  # added to J of a method burying worse than a rival anywhere: more than any J of one that does not
-RIVAL_TOLERANCE = 1e-9  # behind at most this is none: the same winners as the rival, up to rounding
+SCORER = f"{PIXEL_MEDIAN}-whole{WHOLE:g}-{'-'.join(SCENARIOS)}"  # what the errors are of: caches are kept apart by it
 MEMO_BYTES = 256 * 2**20  # of the results of subtrees a process remembers (Memo)
 
 
 def scenarios(method, share: float = SHARE) -> dict:
-    """{name: method as the voters vote} of SCENARIOS: sincerely, and with `share` of the
-    voters burying against the frontrunners of the default poll."""
-    return {"sincere": method, "poll": Burial(method, share)}
+    """{name: method as the voters vote} of SCENARIOS, `share` of them burying."""
+    return {"sincere": method, "both_first": Burial(method, share),
+            "both_score": Burial(method, share, poll=SCORE_POLL),
+            "answered": Burial(method, share, poll=SCORE_POLL, only_if_pays=True, answered=True)}
+
+
+def elected(states: np.ndarray, frontrunners: np.ndarray) -> np.ndarray:
+    """The winners (4, ...) of SCENARIOS from the winners (5, ...) of STATES at the same
+    points, whose frontrunners by SCORE_POLL are `frontrunners` (..., 2). The answered
+    burial goes as Burial has it: where one frontrunner wins sincerely, the other one wins
+    instead if it does with its camp burying alone, unless the first one still wins with
+    both camps burying."""
+    sincere, both_first, both_score, *alone = states
+    answered = sincere
+    for camp in (0, 1):
+        mine, other = frontrunners[..., camp], frontrunners[..., 1 - camp]
+        pays = (sincere == other) & (both_score != other) & (alone[camp] == mine)
+        answered = np.where(pays, mine, answered)
+    return np.stack([sincere, both_first, both_score, answered])
 
 
 class Scorer:
@@ -270,79 +298,67 @@ class Prepared:
     size: int
     voters: Voters
     scorer: Scorer
-    _buried: dict = field(default_factory=dict, repr=False)  # of buried(): by the share
+    _rows: dict = field(default_factory=dict, repr=False)  # of rows(): by the share
 
     @classmethod
     def of(cls, config: Config, size: int, bury: float | None = None) -> "Prepared":
-        """With `bury`, the voters burying by that share too (buried), now, while the
-        tables of the configuration's score ballots are still kept (shares.keep_ballots)."""
+        """With `bury`, the rows of that share now, while the tables of the configuration's
+        score ballots are still kept (shares.keep_ballots), and the voters without the
+        ballots then: only rows of another share would need them, and what they hold takes
+        60 MB a configuration."""
         voters = regions.voters(NEEDS, config.array, config.model, size)
         voters = replace(voters, ballots={key: MemoGrid(grid) for key, grid in voters.ballots.items()})
         prepared = cls(config, size, voters, Scorer(config, size))
         if bury is not None:
-            prepared.buried(bury)
+            prepared.rows(bury)
+            prepared.voters = replace(voters, ballots=None, cells=None)
         return prepared
 
-    def buried(self, share: float = SHARE) -> list[tuple[np.ndarray, Voters]]:
-        """(points, voters) of every pair of frontrunners (pairs): the voters of its points,
-        in a row, with every share of the grammar where `share` of them bury against the
-        pair, the score comparisons moved too (settled). The same for every method, so a
-        Batch evaluates the methods on them."""
-        if share not in self._buried:
-            self._buried[share] = [(at, settled(burying(self.voters.at(at), share, a, b)))
-                                   for _, a, b, at in self.pairs]
-        return self._buried[share]
-
-    def winner(self, method) -> np.ndarray:
-        """The method's winner at every point: on the cached voters where they have every
-        share it reads (restricted), else on its own."""
-        if method.needs <= NEEDS:
-            return method.evaluate(restricted(self.voters, method.needs))[0]
-        return regions.winners(method, self.config.array, self.config.model, self.size)[1]
+    def named(self, poll) -> np.ndarray:
+        """The two candidates (G, G, 2) that a poll names at every point, the lower index first."""
+        chosen, _ = poll.select(restricted(self.voters, poll.needs))
+        return np.stack([chosen.argmax(axis=-1), chosen.shape[-1] - 1 - chosen[..., ::-1].argmax(axis=-1)], axis=-1)
 
     @cached_property
-    def pairs(self) -> list[tuple[int, int, int, np.ndarray]]:
-        """(key, a, b, points) of every pair of frontrunners a, b of Burial's default poll
-        and the points it names them at: the same for every method."""
-        chosen, _ = POLL.select(restricted(self.voters, POLL.needs))
-        n = chosen.shape[-1]
-        pairs = chosen @ (1 << np.arange(n))
-        return [(int(pair), *np.flatnonzero((int(pair) >> np.arange(n)) & 1), pairs == pair)
-                for pair in np.unique(pairs)]
+    def frontrunners(self) -> np.ndarray:
+        """Those of SCORE_POLL (elected)."""
+        return self.named(SCORE_POLL)
 
-    @cached_property
-    def rival_burial(self) -> float | None:
-        """The burial error of the configuration's rival (Config.rival), None without one."""
-        if self.config.rival is None:
-            return None
-        from yeelab.build.methods import METHODS
-        return self.scorer.relative(self.winners(METHODS[self.config.rival])["poll"])
+    def rows(self, share: float = SHARE) -> list[Voters]:
+        """The voters of every point, in a row, with every share of the grammar, as they vote
+        in each of STATES with `share` of them burying, the score comparisons moved too
+        (settled). The same for every method, so a Batch evaluates the methods on them."""
+        if share not in self._rows:
+            rows = [in_a_row(self.voters)]
+            for poll, camp in STATES[1:]:
+                pairs, parts, points = self.named(poll), [], []
+                for pair in np.unique(pairs.reshape(-1, 2), axis=0).tolist():
+                    at = (pairs == pair).all(axis=-1)
+                    parts.append(settled(burying(self.voters.at(at), share, *pair,
+                                                 camp=None if camp is None else pair[camp])))
+                    points.append(np.flatnonzero(at))
+                rows.append(joined(parts).at((np.argsort(np.concatenate(points)),)))
+            self._rows[share] = rows
+        return self._rows[share]
 
-    def winners(self, method, share: float = SHARE, memo: Memo = MEMO) -> dict[str, np.ndarray]:
-        """{scenario: winner} of SCENARIOS, as winner() of each of scenarios(method, share)
-        but remembering the subtrees (Memo): sincerely, and burying at every pair of
-        frontrunners as Burial does."""
-        variant = Burial(method, share)
-        if not variant.needs <= NEEDS:
-            return {name: self.winner(each) for name, each in scenarios(method, share).items()}
-        remembered = remembering(method, memo)
-        memo.context = (self.config.name, self.size, "sincere")
-        sincere = remembered.evaluate(restricted(self.voters, method.needs))[0]
-        voters = restricted(self.voters, variant.needs)
-        buried = np.empty_like(sincere)
-        for pair, a, b, at in self.pairs:
-            memo.context = (self.config.name, self.size, share, pair)
-            buried[at] = remembered.evaluate(burying(voters.at(at), share, a, b))[0]
-        return {"sincere": sincere, "poll": buried}
+    def winners(self, method, share: float = SHARE) -> dict[str, np.ndarray]:
+        """{scenario: winner} of the blocks of scenarios() run on the voters, on their own
+        where the cached ones lack a share they read: what a Batch gives of any method the
+        grammar can build, slower."""
+        blocks = scenarios(method, share)
+        needs = frozenset().union(*(block.needs for block in blocks.values()))
+        voters = (self.voters if needs <= NEEDS
+                  else regions.voters(needs, self.config.array, self.config.model, self.size))
+        return {name: block.evaluate(restricted(voters, block.needs))[0] for name, block in blocks.items()}
 
 
 def settled(voters: Voters) -> Voters:
     """Strategic voters with nothing left to move: their score comparisons moved now
     (Voters.compared, which moves them when a method asks), and without the ballots those
-    came from."""
+    came from and the voters they were before."""
     compared = voters.scored_pairwise and {key: voters.compared(key) for key in voters.scored_pairwise}
     return replace(voters, scored_pairwise=compared, frontrunners=None, bury=0.0, compromise=0.0, ballots=None,
-                   cells=None)
+                   cells=None, sincere=None, points=None)
 
 
 def in_a_row(voters: Voters) -> Voters:
@@ -394,23 +410,22 @@ def joined(parts: list[Voters]) -> Voters:
 @dataclass
 class _Group:
     """The configurations of a Batch with the same number of candidates: their voters in
-    one row of points, sincere and buried, and of each configuration (index among the
-    prepared, where its sincere points are, the shape of its grid, where its buried points
-    are, the points of the grid those are of, in their order)."""
+    one row of points, those of all in each of STATES after another, and of each
+    configuration its index among the prepared, where its points are among those of a
+    state, and the shape of its grid."""
 
-    sincere: Voters
-    buried: Voters
-    members: list[tuple[int, slice, tuple[int, ...], slice, np.ndarray]]
+    voters: Voters
+    members: list[tuple[int, slice, tuple[int, ...]]]
 
 
 class Batch:
     """Prepared configurations as a few rows of points, to evaluate a method on all of
     them in a few calls: most of the time of a method on the small grids of the search is
-    not the arithmetic but calling it, a hundred times for 20 configurations (each sincerely
-    and at every pair of frontrunners). The configurations with the same number of
-    candidates are one group (joined): its voters voting sincerely are one row, and those
-    burying, at every pair of frontrunners of every configuration (Prepared.buried), another.
-    A method decides each point on its own, so the winners are those of Prepared.winners."""
+    not the arithmetic but calling it, hundreds of times for 20 configurations (each in
+    every state of the voters, at every pair of frontrunners). The configurations with the
+    same number of candidates are one group (joined), their voters in all the states
+    (Prepared.rows) one row. A method decides each point on its own, so the winners are
+    those of Prepared.winners."""
 
     _ids = count()
     _kept: dict = {}  # of(): by the configurations and the share
@@ -422,22 +437,15 @@ class Batch:
             by_size.setdefault(p.config.n_candidates, []).append(index)
         self.groups = []
         for indices in by_size.values():
-            sincere, buried, members = [], [], []
-            start = buried_start = 0
+            members, start = [], 0
             for index in indices:
-                p = self.prepared[index]
-                voters = in_a_row(p.voters)
-                sincere.append(voters)
-                parts = p.buried(share)
-                buried += [part for _, part in parts]
-                points = np.concatenate([np.flatnonzero(at) for at, _ in parts])
-                members.append((index, slice(start, start + len(voters.first)), p.voters.shape,
-                                slice(buried_start, buried_start + len(points)), points))
-                start += len(voters.first)
-                buried_start += len(points)
-            self.groups.append(_Group(joined(sincere), joined(buried), members))
-        for p in self.prepared:  # the rows hold them now
-            p._buried.pop(share, None)
+                shape = self.prepared[index].voters.shape
+                members.append((index, slice(start, start + math.prod(shape)), shape))
+                start += math.prod(shape)
+            rows = [self.prepared[index].rows(share) for index in indices]
+            self.groups.append(_Group(joined([row[state] for state in range(len(STATES)) for row in rows]), members))
+        for p in self.prepared:  # the groups hold them now
+            p._rows.pop(share, None)
 
     @classmethod
     def of(cls, prepared: list[Prepared], share: float = SHARE) -> "Batch":
@@ -450,80 +458,65 @@ class Batch:
             batch = cls._kept[key] = cls(prepared, share)  # holds the configurations, so their ids stay theirs
         return batch
 
-    def winners(self, method, memo: Memo = MEMO) -> list[dict[str, np.ndarray]]:
-        """{scenario: winner} of SCENARIOS on every configuration, as Prepared.winners gives
-        them, remembering the subtrees (Memo) by the group."""
+    def states(self, method, memo: Memo = MEMO) -> list[np.ndarray]:
+        """The winners (5, G, G) of the method in each of STATES on every configuration,
+        remembering the subtrees (Memo) by the group."""
         remembered = remembering(method, memo)
-        out: list[dict] = [{} for _ in self.prepared]
+        out: list = [None] * len(self.prepared)
         for g, group in enumerate(self.groups):
-            memo.context = ("batch", self.key, g, "sincere")
-            sincere = remembered.evaluate(group.sincere)[0]
-            memo.context = ("batch", self.key, g, self.share)
-            buried = remembered.evaluate(group.buried)[0]
-            for index, span, shape, buried_span, points in group.members:
-                out[index]["sincere"] = sincere[span].reshape(shape)
-                poll = np.empty(shape, dtype=buried.dtype)
-                poll.ravel()[points] = buried[buried_span]
-                out[index]["poll"] = poll
+            memo.context = (self.key, g)
+            found = remembered.evaluate(group.voters)[0].reshape(len(STATES), -1)
+            for index, span, shape in group.members:
+                out[index] = found[:, span].reshape(len(STATES), *shape)
         return out
+
+    def winners(self, method, memo: Memo = MEMO) -> list[dict[str, np.ndarray]]:
+        """{scenario: winner} of SCENARIOS on every configuration, from the states where the
+        cached voters have every share the method reads."""
+        if not method.needs <= NEEDS:
+            return [p.winners(method, self.share) for p in self.prepared]
+        return [dict(zip(SCENARIOS, elected(states, p.frontrunners)))
+                for p, states in zip(self.prepared, self.states(method, memo))]
+
+    def errors(self, method) -> dict[str, list[float]]:
+        """{scenario: [relative error on each configuration]}."""
+        found = self.winners(method)
+        return {name: [p.scorer.relative(winners[name]) for p, winners in zip(self.prepared, found)]
+                for name in SCENARIOS}
 
 
 def errors(method, prepared: list[Prepared], share: float = SHARE) -> dict[str, list[float]]:
-    """{scenario: [relative error on each configuration]}, "weights": [Config.weight of
-    each] where one is not 1, and "rivals": [burial error of each one's rival, None
-    without] where one has a rival (objective). The winners come from a Batch of the
-    configurations where the cached voters have every share the method reads."""
-    out = {name: [] for name in SCENARIOS}
-    if Burial(method, share).needs <= NEEDS:
-        found = Batch.of(prepared, share).winners(method)
-    else:
-        found = [p.winners(method, share) for p in prepared]
-    for p, winners in zip(prepared, found):
-        for name in SCENARIOS:
-            out[name].append(p.scorer.relative(winners[name]))
-    weights = [p.config.weight for p in prepared]
-    if any(weight != 1 for weight in weights):
-        out["weights"] = weights
-    rivals = [p.rival_burial for p in prepared]
-    if any(rival is not None for rival in rivals):
-        out["rivals"] = rivals
-    return out
+    """{scenario: [relative error on each configuration]}, from the Batch of the
+    configurations, made with the first method, or before it by warm()."""
+    return Batch.of(prepared, share).errors(method)
 
 
 def warm(prepared: list[Prepared]):
-    """Makes the Batch of the configurations, with the voters of each burying at every pair
-    of frontrunners, so that the first method with a time limit does not pay for it."""
+    """Makes the Batch of the configurations, so that the first method with a time limit
+    does not pay for it."""
     Batch.of(prepared)
 
 
-def trimmed(values, trim: float = TRIM, weights=None) -> np.ndarray:
+def trimmed(values, trim: float = TRIM) -> np.ndarray:
     """The indices of the values but the int(trim n) lowest and as many highest (as
-    scipy.stats.trim_mean cuts); with `weights`, of the values of weight 1 only, those of
-    another weight always kept."""
-    values = np.asarray(values)
-    plain = np.arange(len(values)) if weights is None else np.flatnonzero(np.asarray(weights) == 1)
-    cut = int(trim * len(plain))
-    kept = plain[np.argsort(values[plain], kind="stable")[cut:len(plain) - cut]]
-    return kept if weights is None else np.sort(np.concatenate([kept, np.flatnonzero(np.asarray(weights) != 1)]))
+    scipy.stats.trim_mean cuts)."""
+    cut = int(trim * len(values))
+    return np.argsort(values, kind="stable")[cut:len(values) - cut]
+
+
+def weighed(scenario_errors: dict[str, list[float]]) -> np.ndarray:
+    """The error of every configuration that J is the mean of: those of the scenarios by WEIGHTS."""
+    return sum(weight * np.asarray(scenario_errors[name]) for name, weight in WEIGHTS.items())
 
 
 def objective(method, scenario_errors: dict[str, list[float]]) -> dict:
-    """J and its parts from errors(): the sincere and the burial error, means over the
-    configurations J keeps (trimmed: those of the TRIM lowest and highest SINCERE e_k +
-    BURIED b_k left out, of weight 1), each counting as its weight (Config.weight), so that
-    J = SINCERE sincere + BURIED burial + NODE_COST size, and RIVAL_HARD + behind more for
-    a method whose burial error is above a rival's (Config.rival): behind how far, 0
-    without rivals."""
-    sincere = np.array(scenario_errors["sincere"])
-    burial = np.array(scenario_errors["poll"])
-    weights = scenario_errors.get("weights")
-    kept = trimmed(SINCERE * sincere + BURIED * burial, weights=weights)
-    w = np.ones(len(sincere)) if weights is None else np.asarray(weights, dtype=np.float64)
-    w = w[kept] / w[kept].sum()
-    nodes = complexity(method)
-    sincere_mean, burial_mean = float(w @ sincere[kept]), float(w @ burial[kept])
-    behind = sum(max(0.0, b / rival - 1) for b, rival in zip(burial, scenario_errors.get("rivals") or [])
-                 if rival is not None and rival > 0)
-    behind = float(behind) if behind > RIVAL_TOLERANCE else 0.0
-    J = SINCERE * sincere_mean + BURIED * burial_mean + NODE_COST * nodes + (RIVAL_HARD + behind if behind else 0.0)
-    return {"J": J, "sincere": sincere_mean, "burial": burial_mean, "size": nodes, "behind": behind}
+    """J and its parts from errors(): the error of sincere voters, of both camps burying
+    (the mean of the two polls) and of the answered burial, each the mean over the
+    configurations J keeps (trimmed: those of the TRIM lowest and highest weighed errors
+    left out), so that J = (sincere + both + answered) / 3 + NODE_COST size."""
+    each = weighed(scenario_errors)
+    kept = trimmed(each)
+    mean = {name: float(np.mean(np.asarray(scenario_errors[name])[kept])) for name in SCENARIOS}
+    size = complexity(method)
+    return {"J": float(each[kept].mean()) + NODE_COST * size, "sincere": mean["sincere"],
+            "both": (mean["both_first"] + mean["both_score"]) / 2, "answered": mean["answered"], "size": size}

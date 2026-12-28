@@ -7,7 +7,7 @@ from yeelab.build.methods import METHODS
 
 from yeesearch import grammar
 from yeesearch.gp import crossover, hoist, point_mutation, seeds, subtree_mutation
-from yeesearch.evaluate import NEEDS, Memo, Prepared, scenarios
+from yeesearch.evaluate import NEEDS, Batch, Memo, Prepared
 from yeesearch.configs import SETS
 from yeesearch.grammar import (COARSE_BALLOTS, PLAIN_NESTING, RULES, TRIMS, TYPES, Node, build_method, check, from_block,
                                nesting, plain_leaves, positions, random_tree)
@@ -143,12 +143,6 @@ def test_a_trim_changes_nothing_on_a_ballot_of_two_scores():
             assert (winners == trimmed_map[scenario]).all()
 
 
-def test_the_training_set_without_rivals_differs_in_nothing_else():
-    train, free = SETS["train"](), SETS["free"]()
-    assert any(config.rival for config in train) and not any(config.rival for config in free)
-    assert [config.name for config in train] == [config.name for config in free]
-
-
 @pytest.fixture(params=[False, True], ids=["coarse", "coarse-extra"])
 def coarse(request):
     rules, depths, nest = dict(RULES), dict(grammar.MIN_DEPTH), grammar.MAX_NESTING
@@ -215,10 +209,9 @@ def test_remembered_conditions_give_the_same_winners():
     two_round, ballot = METHODS["two_round"], COARSE_BALLOTS[3]
     methods = [Conditional(CoarseTrim(ballot).has_winner(two_round), two_round, Highest(Tally(ballot, trim=25))),
                Conditional(CoarseTrim(ballot).has_winner(two_round), METHODS["condorcet"], two_round)]
-    memo = Memo()
+    batch, memo = Batch([prepared]), Memo()
     for method in methods:
-        remembered = prepared.winners(method, memo=memo)
-        alone = {name: prepared.winner(each) for name, each in scenarios(method).items()}
+        (remembered,), alone = batch.winners(method, memo=memo), prepared.winners(method)
         for name in alone:
             assert (remembered[name] == alone[name]).all()
     assert memo.hits > 0

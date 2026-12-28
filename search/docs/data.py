@@ -15,7 +15,7 @@ from yeelab.build.methods import FOUND, METHODS
 
 from yeesearch.conditional import Space, leaves
 from yeesearch.configs import SETS, empty_strip, inside
-from yeesearch.evaluate import NODE_COST
+from yeesearch.evaluate import NODE_COST, SCENARIOS, trimmed, weighed
 from yeesearch.grammar import complexity, distinct_size, size
 from yeesearch.primitives import MapStore
 
@@ -51,18 +51,19 @@ def dropped() -> dict:
 
 
 def scores(maps: Path) -> dict:
-    store = MapStore(maps / "test-32", "test", 32)
+    store = MapStore.of(maps, "test", 32)
     sources = {name: repr(METHODS[name]) for name in SHOWN}
     store.compute(list(sources.values()))
     space = Space(store, list(sources.values()))
-    reference = np.array(space.score(sources["star_two_round"])["errors"]["poll"])
+    reference = weighed(space.score(sources["star_two_round"])["errors"])
     out = {}
     for name, source in sources.items():
         score = space.score(source)
-        burial = np.array(score["errors"]["poll"])
-        out[name] = {key: score[key] for key in ("J", "sincere", "burial", "size")} | {
-            "raw": score["J"] - NODE_COST * score["size"],
-            "better": float(np.mean(burial < reference - 1e-9)), "worse": float(np.mean(burial > reference + 1e-9))}
+        each = weighed(score["errors"])
+        kept = trimmed(each)
+        out[name] = {scenario: float(np.mean(np.array(score["errors"][scenario])[kept])) for scenario in SCENARIOS} | {
+            "J": score["J"], "raw": score["J"] - NODE_COST * score["size"], "size": score["size"],
+            "better": float(np.mean(each < reference - 1e-9)), "worse": float(np.mean(each > reference + 1e-9))}
     return out
 
 

@@ -3,18 +3,21 @@ Conditional(c, A, B) for every condition c and every two primitives A != B, scor
 their maps without running a block, then a level deeper for the best of them.
 
 The loss of a method at a point depends only on its winner there, so with l_X[p] the part
-of J that the winner of X at the point p adds (p a point of a configuration, sincerely or
-buried: SINCERE or BURIED over the number of configurations, times the weight of the
-point in the focus region over the error of a random winner, times the loss of the
-winner, evaluate.Scorer),
+of J that the winner of X at the point p adds (p a point of a configuration in one of the
+STATES of the voters: the weight of its scenario over the number of configurations, times
+the weight of the point over the error of a random winner, times the loss of the winner,
+evaluate.Scorer),
 
     J(Conditional(c, A, B)) = NODE_COST (1 + |c|) + f_c(A) + g_c(B)
     f_c(A) = sum_p c_p l_A[p] + NODE_COST |A|,  g_c(B) = sum_p (1 - c_p) l_B[p] + NODE_COST |B|
 
 where |X| is the number of blocks. The best two primitives of a condition are the best A
 of f_c and the best B of g_c, and the sums c . l_A of all conditions with all primitives
-are a matrix product: every condition with every pair at once. The conditions, each true
-or false at every point, sincerely and buried:
+are a matrix product: every condition with every pair at once. That is exact but for the
+answered burial: whether burial pays depends on whom the whole Conditional elects with it
+and without it, not on A and B alone. The products share it out between the states
+(Search.losses), and the best of them are scored exactly (Space.score). The conditions, each
+true or false at every point in every state:
 
     elects  X elects someone (not a cycle), X a primitive
     above   Top or Lead of a Tally of the mean > t, at every threshold of the grammar
@@ -30,8 +33,8 @@ are ranked too ("alone"), the best of them being new methods themselves. Two lev
 Conditionals of the best conditions, A1, A2 and B free, are searched apart (Nested): the
 J of Conditional(c1, A1, Conditional(c2, A2, B)) is three sums apart as well.
 
-J's mean is trimmed (evaluate.objective), which no sum over points is: the search sums
-over the configurations of middle difficulty (Search) and scores its best exactly.
+J's mean is trimmed (evaluate.objective), which no sum over points is either: the search
+sums over the configurations of middle difficulty (Search).
 
 A method is a tree: a primitive's source, or ("if", condition, method, method); a
 condition ("elects", method), ("above" | "below", measure, threshold), ("same" |
@@ -55,7 +58,8 @@ from rich.table import Table
 from yeelab.build import Conditional, ScoreComparisons, Unbeaten
 from yeelab.build.blocks import CombinedCondition, Threshold, WinnerComparison
 
-from yeesearch.evaluate import BURIED, NODE_COST, PIXEL_MEDIAN, SINCERE, Scorer, objective, trimmed
+from yeesearch.evaluate import (NODE_COST, PIXEL_MEDIAN, SCENARIOS, WEIGHTS, Scorer, elected, objective, trimmed,
+                                weighed)
 from yeesearch import grammar
 from yeesearch.grammar import (COARSE_BALLOTS, COARSE_LEVELS, NEST, THRESHOLDS, TIE_WEIGHTS, anchored_library, coarse_leaves,
                                coarse_probes, complexity, from_block, plain_leaves, size)
@@ -130,8 +134,8 @@ def as_tree(value):
 
 class Space:
     """The maps of methods on the configurations of a set: of the `items` (trees),
-    (P, 2, K, G, G) int8, sincerely and buried, and of MEASURES; and what each winner
-    loses at every point (evaluate.Scorer), to score any tree of them."""
+    (P, 5, K, G, G) int8, in each of evaluate.STATES, and of MEASURES; and what each
+    winner loses at every point (evaluate.Scorer), to score any tree of them."""
 
     def __init__(self, store: MapStore, items: list, maps: np.ndarray | None = None,
                  pixel_median: str = PIXEL_MEDIAN, probes: list[str] = ()):
@@ -154,7 +158,7 @@ class Space:
             self.probe_maps, ok = store.stacked(self.probes)
             if not ok.all():
                 raise ValueError(f"maps failed or missing: {[s for s, o in zip(self.probes, ok) if not o][:3]}")
-        self.measures = store.measures()
+        self.measures, self.frontrunners = store.measures()
         scorers = [Scorer(config, store.grid, pixel_median) for config in self.configs]
         width = max(config.n_candidates for config in self.configs) + 1
         self.cycle = width - 1  # the column of the loss of a cycle
@@ -172,24 +176,28 @@ class Space:
             -1, *self.maps.shape[1:])])
         return Space(self.store, self.items + new, maps, self.pixel_median, self.probes)
 
-    def losses(self, maps: np.ndarray) -> np.ndarray:
-        """What the winners of maps (..., 2, K, G, G) add to the relative error of their
-        configuration at every point, (..., 2, K, G, G)."""
-        index = np.where(maps < 0, self.cycle, maps).astype(np.intp)
+    def winners(self, maps: np.ndarray) -> np.ndarray:
+        """The winners (..., 4, K, G, G) in SCENARIOS of maps (..., 5, K, G, G)."""
+        return np.moveaxis(elected(np.moveaxis(maps, -4, 0), self.frontrunners), 0, -4)
+
+    def losses(self, winners: np.ndarray) -> np.ndarray:
+        """What winners (..., 4, K, G, G) add to the relative error of their configuration
+        at every point, (..., 4, K, G, G)."""
+        index = np.where(winners < 0, self.cycle, winners).astype(np.intp)
         k, i, j = np.ogrid[:len(self.configs), :self.side, :self.side]
         return self.unit[k, i, j, index]
 
     def errors(self, maps: np.ndarray) -> np.ndarray:
-        """The relative errors (..., 2, K) of maps (..., 2, K, G, G): Scorer.relative of
+        """The relative errors (..., 4, K) of maps (..., 5, K, G, G): Scorer.relative of
         each scenario and configuration."""
-        return self.losses(maps).sum(axis=(-2, -1))
+        return self.losses(self.winners(maps)).sum(axis=(-2, -1))
 
     @cached_property
     def sizes(self) -> np.ndarray:
         return np.array([complexity(block(item)) for item in self.items])
 
     def map_of(self, tree) -> np.ndarray:
-        """The winners (2, K, G, G) of a method tree."""
+        """The winners (5, K, G, G) of a method tree."""
         if tree in self.index:
             return self.maps[self.index[tree]]
         if tree in self.probe_index:
@@ -199,7 +207,7 @@ class Space:
         return np.where(self.mask_of(tree[1]), self.map_of(tree[2]), self.map_of(tree[3]))
 
     def mask_of(self, condition) -> np.ndarray:
-        """Where (2, K, G, G) a condition tree is true."""
+        """Where (5, K, G, G) a condition tree is true."""
         kind = condition[0]
         if kind in ("elects", "holds"):
             return self.map_of(condition[1]) >= 0
@@ -216,12 +224,12 @@ class Space:
     def score(self, tree) -> dict:
         """evaluate.objective() of a method tree from the maps, with its errors on every
         configuration."""
-        errors = self.errors(self.map_of(tree))
-        result = objective(block(tree), {"sincere": list(errors[0]), "poll": list(errors[1])})
-        return result | {"errors": {"sincere": errors[0].round(6).tolist(), "poll": errors[1].round(6).tolist()}}
+        errors = dict(zip(SCENARIOS, self.errors(self.map_of(tree))))
+        rounded = {name: each.round(6).tolist() for name, each in errors.items()}
+        return objective(block(tree), errors) | {"errors": rounded}
 
     def behaviour(self, tree) -> bytes:
-        return hashlib.blake2b(self.map_of(tree).tobytes(), digest_size=16).digest()
+        return hashlib.blake2b(self.winners(self.map_of(tree)).tobytes(), digest_size=16).digest()
 
 # ---------------------------------------------------------------- the library
 
@@ -252,9 +260,9 @@ def library(runs: Path, max_size: int, vocabulary: str | None = None) -> list[st
 
 
 def distinct(store: MapStore, sources: list[str]) -> tuple[list[str], dict[str, str]]:
-    """The sources that compute on every configuration, of those with the same maps
-    (sincere and buried, everywhere) only the smallest; and {source left out: the one
-    kept in its place}."""
+    """The sources that compute on every configuration, of those with the same maps (in
+    every state of the voters, everywhere) only the smallest; and {source left out: the
+    one kept in its place}."""
     maps, ok = store.stacked(sources)
     sizes = [complexity(parse(s)) for s in sources]
     order = sorted((k for k in range(len(sources)) if ok[k]), key=lambda k: (sizes[k], len(sources[k]), sources[k]))
@@ -299,43 +307,60 @@ class Pool:
 
 
 class Search:
-    """The items of a Space as the A and B of Conditionals, on the points where they do
-    not all lose alike (active): elsewhere every Conditional adds the same, `constant`.
+    """The items of a Space as the A and B of Conditionals, on the points of the STATES of
+    the voters where they do not all lose alike (active): elsewhere every Conditional adds
+    the same, `constant`.
 
     J's trimmed mean leaves out other configurations for every method, which no sum over
     the points can; the search sums over the configurations kept by their difficulty, the
-    median over the items of SINCERE e_k + BURIED b_k (a method's best and worst
-    configurations are mostly the easiest and the hardest for all), and the best of it
-    are scored exactly (Space.score)."""
+    median error over the items (a method's best and worst configurations are mostly the
+    easiest and the hardest for all). For that and for the answered burial (losses), the
+    best of the search are scored exactly (Space.score)."""
 
     def __init__(self, space: Space):
         self.space = space
-        flat = space.maps.reshape(len(space.items), -1)
-        errors = np.concatenate([space.errors(space.maps[start:start + 256])
-                                 for start in range(0, len(space.items), 256)])  # (P, 2, K)
-        self.difficulty = np.median(SINCERE * errors[:, 0] + BURIED * errors[:, 1], axis=0)
+        batches = [slice(start, start + 256) for start in range(0, len(space.items), 256)]
+        errors, low, high = [], np.inf, -np.inf
+        for batch in batches:
+            lost = self.losses(space.maps[batch])
+            errors.append(lost.sum(axis=(1, 3, 4)))
+            low, high = np.minimum(low, lost.min(axis=0)), np.maximum(high, lost.max(axis=0))
+        self.difficulty = np.median(np.concatenate(errors), axis=0)
         kept = trimmed(self.difficulty)
-        share = np.zeros(len(space.configs))
-        share[kept] = 1 / len(kept)
-        self.weight = np.array([SINCERE, BURIED])[:, None] * share  # (2, K): of each configuration's error in J
-        weighted = np.broadcast_to((space.unit.sum(axis=-1) > 0) & (share > 0)[:, None, None],
-                                   space.maps.shape[1:]).reshape(-1)
-        self.active = weighted & (flat.min(axis=0) != flat.max(axis=0))
+        self.share = np.zeros((len(space.configs), 1, 1))  # of each configuration in the mean
+        self.share[kept] = 1 / len(kept)
+        self.active = ((low != high) & (self.share > 0)).reshape(-1)
         self.columns = np.flatnonzero(self.active)
+        self.constant = float((low * self.share).reshape(-1)[~self.active].sum())
         self.L = np.empty((len(space.items), len(self.columns)), dtype=np.float32)
-        for start in range(0, len(space.items), 256):
-            part = self.losses(space.maps[start:start + 256]).reshape(-1, flat.shape[1])
-            self.L[start:start + 256] = part[:, self.columns]
-        self.constant = float(self.losses(space.maps[:1]).reshape(-1)[~self.active].sum())
+        for batch in batches:
+            lost = self.losses(space.maps[batch]) * self.share
+            self.L[batch] = lost.reshape(len(lost), -1)[:, self.columns]
         self.total = self.L.sum(axis=1, dtype=np.float64).astype(np.float32)
-        self.flat = np.ascontiguousarray(flat[:, self.columns])  # the maps on the active points
-        self.measures = space.measures.reshape(len(MEASURES), -1)[:, self.columns]
-        self.probe_flat = np.ascontiguousarray(
-            space.probe_maps.reshape(len(space.probes), flat.shape[1])[:, self.columns])
+        self.flat = self.read(space.maps)
+        self.measures = self.read(space.measures)
+        self.probe_flat = self.read(space.probe_maps)
+
+    def read(self, maps: np.ndarray) -> np.ndarray:
+        """Maps or measures (P, 5, K, G, G) on the active points."""
+        return np.ascontiguousarray(maps.reshape(len(maps), self.active.size)[:, self.columns])
 
     def losses(self, maps: np.ndarray) -> np.ndarray:
-        """What the winners of maps (..., 2, K, G, G) add to the search's J at every point."""
-        return self.space.losses(maps) * self.weight[..., None, None]
+        """What methods of maps (P, 5, K, G, G) add to the weighed error of their
+        configuration at every point, by the state of the voters. The answered burial is of
+        several states: what the sincere winner loses is of the sincere votes, and what the
+        burial makes worse, where it pays, of the votes where the camp that gains by it
+        buries alone, where a condition may no longer hold. What it makes better stays with
+        the sincere votes: else a Conditional would be credited with the burial of a bad
+        method without paying for that method's sincere winner."""
+        winners = self.space.winners(maps)
+        sincere, both_first, both_score, answered = np.moveaxis(self.space.losses(winners), 1, 0)
+        worse = np.maximum(answered - sincere, 0)
+        second = winners[:, 0] == self.space.frontrunners[..., 0]  # the first wins: the camp of the second may gain
+        return np.stack([WEIGHTS["sincere"] * sincere + WEIGHTS["answered"] * (answered - worse),
+                         WEIGHTS["both_first"] * both_first, WEIGHTS["both_score"] * both_score,
+                         WEIGHTS["answered"] * np.where(second, 0, worse),
+                         WEIGHTS["answered"] * np.where(second, worse, 0)], axis=1)
 
     def alone(self, cost: float = NODE_COST) -> np.ndarray:
         """The search's J of every item alone."""
@@ -612,9 +637,9 @@ def _json(value):
 
 def candidates(space: Space, conditions: Conditions, pool: Pool, count: int, cost: float) -> list[dict]:
     """The `count` best Conditionals of a pool, scored exactly, of those alike on every
-    point (sincerely and buried) only the best, by J with the cost `cost` of a block. The
-    pool's J pays for every block, the exact one for every distinct block once, so ten
-    times `count` are scored."""
+    point of every scenario only the best, by J with the cost `cost` of a block. The pool's
+    J is not exact for the answered burial (Search) and pays for every block, the exact one
+    for every distinct block once, so ten times `count` are scored."""
     out, seen = [], set()
     for k in range(len(pool.J)):
         tree = conditions.tree(int(pool.condition[k]), int(pool.a[k]), int(pool.b[k]))
@@ -624,7 +649,8 @@ def candidates(space: Space, conditions: Conditions, pool: Pool, count: int, cos
         seen.add(key)
         result = space.score(tree)
         out.append({"tree": tree, "J": result["J"], "rank": result["J"] - (NODE_COST - cost) * result["size"],
-                    "sincere": result["sincere"], "burial": result["burial"], "size": result["size"],
+                    "sincere": result["sincere"], "both": result["both"], "answered": result["answered"],
+                    "size": result["size"],
                     "screened": float(pool.J[k])})
         if len(out) >= 10 * count:
             break
@@ -647,7 +673,7 @@ def run(out: Path, runs: Path = Path("runs"), max_size: int = 8, same_size: int 
     started = time.perf_counter()
     out.mkdir(parents=True, exist_ok=True)
     maps = out / "maps" if maps is None else maps
-    store = MapStore(maps / f"{TRAIN_SET}-{TRAIN_SIZE}", TRAIN_SET, TRAIN_SIZE)
+    store = MapStore.of(maps, TRAIN_SET, TRAIN_SIZE)
     sources = library(runs, max_size, vocabulary)
     probes = coarse_probes(sources) if vocabulary == "coarse" else []
     store.compute(sources + probes, workers, log=log)
@@ -777,7 +803,7 @@ def validate(out: Path, train: dict[str, list[dict]], workers: int, log, maps: P
     primitives there, and the baselines (BASELINES) too."""
     from yeelab.build.methods import METHODS
 
-    store = MapStore(maps / f"{VALIDATION_SET}-{VALIDATION_SIZE}", VALIDATION_SET, VALIDATION_SIZE)
+    store = MapStore.of(maps, VALIDATION_SET, VALIDATION_SIZE)
     baselines = {name: repr(METHODS[name]) for name in BASELINES}
     needed = list(dict.fromkeys([leaf for entries in train.values() for entry in entries
                                  for leaf in leaves(entry["tree"])] + list(baselines.values())))
@@ -790,7 +816,8 @@ def validate(out: Path, train: dict[str, list[dict]], workers: int, log, maps: P
             result = space.score(entry["tree"])
             entries.append(entry | {"validation": result["J"],
                                     "validation_rank": result["J"] - (NODE_COST - cost) * result["size"],
-                                    "validation_sincere": result["sincere"], "validation_burial": result["burial"]})
+                                    "validation_sincere": result["sincere"], "validation_both": result["both"],
+                                    "validation_answered": result["answered"]})
         entries.sort(key=lambda entry: entry["validation_rank"])
         validated[name] = entries
     validated["baselines"] = [{"name": name, "method": source} | space.score(source)
@@ -815,7 +842,7 @@ def report(out: Path, validated: dict, top: int, workers: int, log, maps: Path, 
              for name in RANKINGS for entry in validated[name][:top]}
     baselines = {repr(METHODS[name]): name for name in BASELINES}
     trees |= {source: source for source in baselines}
-    store = MapStore(maps / f"{TEST_SET}-{TEST_SIZE}", TEST_SET, TEST_SIZE)
+    store = MapStore.of(maps, TEST_SET, TEST_SIZE)
     needed = list(dict.fromkeys(leaf for tree in trees.values() for leaf in leaves(tree)))
     store.compute(needed, workers, log=log)
     space = Space(store, needed, pixel_median=pixel_median)
@@ -845,27 +872,28 @@ def summary_again(out: Path, top: int):
 
 
 def summary(out: Path, scores: dict[str, dict], chosen: dict[str, str], validated: dict, pixel_median: str):
-    """summary.md: J, sincere and burial error on the test set, and on how many test
-    configurations the burial error is lower and higher than Star Two Round's."""
+    """summary.md: J and its parts on the test set, and on how many test configurations the
+    error (evaluate.weighed, what J is the mean of) is lower and higher than Star Two Round's."""
     from yeelab.build.methods import METHODS
 
-    base = np.array(scores[repr(METHODS["star_two_round"])]["errors"]["poll"])
+    base = weighed(scores[repr(METHODS["star_two_round"])]["errors"])
     named = {repr(METHODS[name]): name for name in BASELINES}
-    lines = [f"test set, grid {TEST_SIZE}, pixel median {pixel_median}, burial 30 % (the default poll)", "",
-             "| method | J test | J − size | sincere | burial | burial better than STR | worse | size | J validation |",
-             "|---|---|---|---|---|---|---|---|---|"]
-    table = Table(title=f"test set, grid {TEST_SIZE}, pixel median {pixel_median} (burial: 30 %, the default poll); "
+    lines = [f"test set, grid {TEST_SIZE}, pixel median {pixel_median}, burial 30 %", "",
+             "| method | J test | J − size | sincere | both | answered | better than STR | worse | size "
+             "| J validation |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
+    table = Table(title=f"test set, grid {TEST_SIZE}, pixel median {pixel_median} (burial: 30 %); "
                         "against Star Two Round (STR)")
-    for column in ("", "J", "J − size", "sincere", "burial", "better", "worse", "size", "J valid."):
+    for column in ("", "J", "J − size", "sincere", "both", "answered", "better", "worse", "size", "J valid."):
         table.add_column(column, justify="left" if not column else "right")
     validation = {repr(block(e["tree"])): e["validation"] for name in RANKINGS for e in validated[name]}
     validation |= {e["method"]: e["J"] for e in validated["baselines"]}
     for source, score in sorted(scores.items(), key=lambda item: item[1]["J"]):
-        mine = np.array(score["errors"]["poll"])
+        mine = weighed(score["errors"])
         better, worse = np.mean(mine < base - 1e-9), np.mean(mine > base + 1e-9)
         label = " = ".join(name for name in (named.get(source), chosen.get(source)) if name)
         cells = [label, f"{score['J']:.4f}", f"{score['J'] - NODE_COST * score['size']:.4f}",
-                 f"{score['sincere']:.4f}", f"{score['burial']:.4f}", f"{better:.0%}", f"{worse:.0%}",
+                 *(f"{score[key]:.4f}" for key in ("sincere", "both", "answered")), f"{better:.0%}", f"{worse:.0%}",
                  str(score["size"]), f"{validation.get(source, float('nan')):.4f}"]
         table.add_row(*cells)
         lines.append("| " + " | ".join(cells) + " |")

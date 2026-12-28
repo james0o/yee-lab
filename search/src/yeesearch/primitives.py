@@ -1,14 +1,17 @@
 """The library of primitive methods that the search of Conditionals (yeesearch.conditional)
 composes: every method of the grammar up to MAX_SIZE blocks, enumerated, the methods of
 yeelab.build.methods the grammar can build and the best methods of the GP runs. For each
-one, its map: the winner at every point of every configuration of a set, sincerely and
-where 30 % of the voters bury (evaluate.scenarios), CYCLE (-1) where no one wins. And the
-measures Top and Lead that the threshold conditions read, sincerely and buried.
+one, its map: the winner at every point of every configuration of a set, in each of the
+states of the voters that the scenarios of J follow from (evaluate.STATES: sincerely, and
+where 30 % of them bury), CYCLE (-1) where no one wins. And the measures Top and Lead that
+the threshold conditions read, in each state.
 
-Burial is pointwise: its poll names the frontrunners at every point from the sincere first
-choices, whatever the method, and the method then runs on the buried voters of the point.
-So Burial(Conditional(c, A, B)) elects where(c buried, A buried, B buried), and the maps of
-the primitives give the maps of any Conditional of them, without running a block. A
+The states are pointwise: a poll names the frontrunners at every point among the sincere
+voters, whatever the method, and the method then runs on the buried voters of the point. So
+Conditional(c, A, B) elects in a state where(c, A, B) of what c, A and B give in it, and
+the maps of the primitives give the maps of any Conditional of them, without running a
+block. Its winner in the answered burial then follows from its own winners in the states
+and the frontrunners at each point (evaluate.elected), which are kept beside the measures. A
 source may be a condition too (Holds): where it holds, its map elects 0.
 
 The maps of a set are kept in a directory (MapStore), a file for every configuration and
@@ -31,7 +34,7 @@ from yeelab.margin import regions
 from yeelab.voting import CYCLE
 
 from yeesearch.configs import SETS
-from yeesearch.evaluate import SHARE, Prepared, scenarios
+from yeesearch.evaluate import STATES, Batch, Prepared
 from yeesearch.grammar import RULES, SCORE_BALLOTS, Invalid, Node, build_method, from_block, size
 from yeesearch.pool import Workers, parse
 
@@ -40,7 +43,6 @@ OWN = {name: 0 if name == "elects" else 1 if rule.children else size(rule.build(
        for name, rule in RULES.items()}  # blocks of a rule itself: of a leaf, all it builds (Margins(Pairwise()), D20)
 BALLOTS = (Plurality(), AntiPlurality(), BordaCount(), *SCORE_BALLOTS.values())  # of the grammar's "mean"
 MEASURES = tuple(kind(Tally(ballot)) for kind in (Top, Lead) for ballot in BALLOTS)
-SCENARIO_NAMES = ("sincere", "poll")  # the second axis of the maps
 TASK_TIMEOUT = 3600.0  # seconds for every method of the library on one configuration
 
 # ---------------------------------------------------------------- the methods
@@ -116,8 +118,8 @@ def side(grid: int) -> int:
 
 @dataclass(frozen=True, eq=False)
 class Measured(Winner):
-    """A measure in the place of a winner, so that Burial(Measured(measure), share) gives
-    the measure on the buried voters of every point, polled as for any method."""
+    """A measure in the place of a winner, so that Batch.states gives it in every state of
+    the voters."""
 
     measure: Measure
 
@@ -134,8 +136,7 @@ class Measured(Winner):
 class Holds(Winner):
     """A condition in the place of a winner, 0 where it holds and CYCLE where not, so that
     its map is that of a method (a source of the library is the repr of a Condition, the
-    has_winner of grammar.coarse_probes) and Burial(Holds(condition), share) gives it on
-    the buried voters, polled as for any method."""
+    has_winner of grammar.coarse_probes)."""
 
     condition: Condition
 
@@ -151,41 +152,32 @@ class Holds(Winner):
         return repr(self.condition)
 
 
-def winners(prepared: Prepared, method) -> np.ndarray:
-    """The winners of the method (2, G, G) on a prepared configuration: sincerely and
-    buried (SCENARIO_NAMES), remembering the subtrees (Prepared.winners); for a Measured,
-    the measure."""
-    if not isinstance(method, Measured):
-        found = prepared.winners(method, SHARE)
-        return np.array([found[name] for name in SCENARIO_NAMES])
-    variants = scenarios(method, SHARE)
-    return np.array([prepared.winner(variants[name]) for name in SCENARIO_NAMES])
-
-
 def config_maps(set_name: str, index: int, grid: int, sources: list[str], measures: bool) -> dict:
-    """The maps (S, 2, G, G) int8 of the sources on one configuration of a set (G =
-    side(grid)), the
-    indices of those that fail, and with `measures` those of MEASURES (M, 2, G, G): one
-    task of a worker."""
-    prepared = Prepared.of(SETS[set_name]()[index], grid)  # one grid for all the maps of a set (no focus_configs)
-    maps = np.full((len(sources), 2, side(grid), side(grid)), -2, dtype=np.int8)
+    """The maps (S, 5, G, G) int8 of the sources on one configuration of a set, in every
+    one of STATES (G = side(grid)), the indices of those that fail, and with `measures`
+    those of MEASURES (M, 5, G, G) and the frontrunners (G, G, 2) that evaluate.elected
+    takes: one task of a worker."""
+    prepared = Prepared.of(SETS[set_name]()[index], grid)
+    batch = Batch([prepared])
+    maps = np.full((len(sources), len(STATES), side(grid), side(grid)), -2, dtype=np.int8)
     failed = []
     for k, source in enumerate(sources):
         try:
             method = parse(source)
-            maps[k] = winners(prepared, Holds(method) if isinstance(method, Condition) else method)
+            maps[k] = batch.states(Holds(method) if isinstance(method, Condition) else method)[0]
         except Exception:  # noqa: BLE001 -- a method that fails anywhere is left out of the library
             failed.append(k)
     out = {"maps": maps, "failed": failed}
     if measures:
-        out["measures"] = np.array([winners(prepared, Measured(measure)) for measure in MEASURES])
+        out["measures"] = np.array([batch.states(Measured(measure))[0] for measure in MEASURES])
+        out["frontrunners"] = prepared.frontrunners.astype(np.int8)
     return out
 
 
 class MapStore:
     """The maps of methods on the configurations of a set on a grid, in a directory:
-    <configuration>.<batch>.npz with the sources and their maps, <configuration>.measures.npy;
-    `count` only the first configurations of the set."""
+    <configuration>.<batch>.npz with the sources and their maps, <configuration>.measures.npz
+    with the measures and the frontrunners; `count` only the first configurations of the set."""
 
     def __init__(self, path: Path, set_name: str, grid: int, count: int | None = None):
         self.path, self.set_name, self.grid = path, set_name, grid
@@ -203,13 +195,20 @@ class MapStore:
                         rows[str(source)] = -1 if k in failed else offset + k
                     parts.append(data["maps"])
             self.rows.append(rows)
-            self.maps.append(np.concatenate(parts) if parts else np.zeros((0, 2, side(grid), side(grid)), np.int8))
+            self.maps.append(np.concatenate(parts) if parts
+                             else np.zeros((0, len(STATES), side(grid), side(grid)), np.int8))
+
+    @classmethod
+    def of(cls, maps: Path, set_name: str, grid: int) -> "MapStore":
+        """That of a set on a grid in the directory `maps`, which every run shares: apart
+        from the maps of before 2026-12-28 there, sincere and of one burial (<set>-<grid>)."""
+        return cls(maps / f"{set_name}-{grid}-states", set_name, grid)
 
     def missing(self, sources: list[str]) -> dict[int, list[str]]:
         return {k: [source for source in sources if source not in rows] for k, rows in enumerate(self.rows)}
 
     def _measures_path(self, index: int) -> Path:
-        return self.path / f"{self.configs[index].name}.measures.npy"
+        return self.path / f"{self.configs[index].name}.measures.npz"
 
     def add(self, index: int, sources: list[str], result: dict):
         name = self.configs[index].name
@@ -223,7 +222,7 @@ class MapStore:
         self.rows[index].update({source: -1 if k in failed else offset + k for k, source in enumerate(sources)})
         self.maps[index] = np.concatenate([self.maps[index], result["maps"]])
         if "measures" in result:
-            np.save(self._measures_path(index), result["measures"])
+            np.savez(self._measures_path(index), measures=result["measures"], frontrunners=result["frontrunners"])
 
     def compute(self, sources: list[str], workers: int = 4, log=print):
         """Computes the maps of the sources the store does not have, in the workers, one
@@ -250,7 +249,7 @@ class MapStore:
             pool.close()
 
     def stacked(self, sources: list[str]) -> tuple[np.ndarray, np.ndarray]:
-        """(maps (P, 2, K, G, G) int8 of the sources, ok (P,) bool: computed and
+        """(maps (P, 5, K, G, G) int8 of the sources, ok (P,) bool: computed and
         nowhere failed); the store must have every source."""
         rows = np.array([[rows[source] for rows in self.rows] for source in sources], dtype=np.int64).reshape(
             len(sources), len(self.configs))
@@ -258,6 +257,8 @@ class MapStore:
         maps = np.stack([self.maps[k][np.maximum(rows[:, k], 0)] for k in range(len(self.configs))], axis=2)
         return maps, ok
 
-    def measures(self) -> np.ndarray:
-        """The measures (M, 2, K, G, G)."""
-        return np.stack([np.load(self._measures_path(k)) for k in range(len(self.configs))], axis=2)
+    def measures(self) -> tuple[np.ndarray, np.ndarray]:
+        """The measures (M, 5, K, G, G) and the frontrunners (K, G, G, 2)."""
+        found = [np.load(self._measures_path(k)) for k in range(len(self.configs))]
+        return (np.stack([each["measures"] for each in found], axis=2),
+                np.stack([each["frontrunners"] for each in found]))

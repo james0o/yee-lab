@@ -3,18 +3,18 @@
 #
 #   0 22 * * * /home/james/Desktop/dev/yee-lab/search/night.sh 06:00
 #
-# and a second argument the worker processes (4 by default: each GP worker holds about 2.5
-# GB of voters and remembered subtrees, so 4 take about 10 GB; 3 leave room for a browser).
+# and a second argument the worker processes (4 by default: each GP worker holds about 1.2
+# GB of voters and remembered subtrees, so 4 take about 5 GB).
 # A third argument "plain" searches only the plain vocabulary (grammar.restrict_to_plain),
 # "coarse" only the coarse one (grammar.restrict_to_coarse), "coarse-extra" that with D20,
 # DAC and KOTH, "anchored" only the anchored one (grammar.restrict_to_anchored).
 # First every Conditional of the library, one and two levels deep (yee-search conditional,
-# about an hour and a half), then genetic programming from their best until the time given (06:00 by
-# default: the report after it takes an hour), then the report of the GP run on the test
-# set. Writes runs/<date>-night-conditional and runs/<date>-night-gp (-plain-conditional
-# and -plain-gp with "plain", -coarse-... and -coarse-extra-... alike), the progress in
-# night.log of the latter. A GP run stopped by a power cut goes on with resume.sh (give it
-# the same flags).
+# about 40 minutes on 4 cores of a server), then genetic programming from their best until the
+# time given (06:00 by default: the report after it takes about 10 minutes there), then the
+# report of the GP run on the test set. Writes runs/<date>-night-conditional and
+# runs/<date>-night-gp (-plain-conditional and -plain-gp with "plain", -coarse-... and
+# -coarse-extra-... alike), the progress in night.log of the latter. A GP run stopped by a
+# power cut goes on with resume.sh (give it the same flags).
 cd "$(dirname "$0")" || exit 1
 until=${1:-06:00}
 workers=${2:-4}

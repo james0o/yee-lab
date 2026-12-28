@@ -71,14 +71,33 @@ voters, as the web UI starts ("Point in diagram is $p = arg min_q E||V - q||$"):
 winners are those of the voters of the grid, only placed elsewhere, and near the walls the
 diagram leaves a strip empty (docs/math.pdf, the geometric diagram).
 
-== Burial
+== Burial <sec-burial>
 
-The method is scored twice: with every voter sincere, and with 30 % of the voters burying
-at every point, as the web UI's "Burying voters" does. The frontrunners at a point are the
-two with the most first choices (`Burial`'s default poll), and a burying voter ranks the one
-of them they like less last and gives it 0 on a score ballot. FPTP and the two-round
-system cannot be moved so: burial changes neither the first choices nor the head-to-head of
-the two frontrunners.
+A burying voter ranks the one of two frontrunners they like less last and gives it 0 on a
+score ballot (the web UI's "Burying voters"). No one knows how voters would bury: against
+whom, whether also where that does not pay, and whether the other side answers. A method
+searched for against one such model may be good against that one only, so a method is scored
+in four *scenarios*, one with every voter sincere and three with 30 % of the voters burying:
+
+- _both, first choices_: a stress test. 30 % of the voters of both camps bury at every
+  point, also where that elects a third candidate they like less. The frontrunners are the
+  two with the most first choices, `Burial`'s default poll: the web UI's burial as it starts.
+- _both, mean score_: the same against the two with the highest mean scores (`SCORE_POLL`).
+- _answered_: 30 % of one camp bury only where that makes theirs win and where the camp of
+  the winner cannot keep its win by burying back (`Burial(..., only_if_pays=True,
+  answered=True)`, docs/math.pdf). The frontrunners are the two with the highest mean scores.
+
+The frontrunners do not depend on the method, so all are scored at the same points against
+the same candidates. The two highest mean scores are nearly those that a method's own count
+names: on 147 configurations of no set, the known methods come in nearly the same order by
+the answered burial with either (Spearman's $rho = 0.98$; with the two with the most first
+choices, $0.66$). FPTP and the two-round system cannot be moved by the first burial, which
+changes neither the first choices nor the head-to-head of the two frontrunners.
+
+Until 2026-12-28 the first of the three was the only one. What does best against it need not
+do so against the others: `search_5` and `search_6`, the first two of @ch-results by it, are
+behind `search_1`, `search_2` and `search_7` by the second, and `search_8`, the third by it,
+is behind STAR there.
 
 == The error
 
@@ -94,25 +113,18 @@ dashed outline of the web UI's "metrics region") and over the whole diagram, and
 $ e = 0.8 e_"region" + 0.2 e_"whole", $
 mostly where the candidates are, but so that a method that elects the wrong candidate far
 from all of them pays too. The web UI shows $sqrt(e_A)$ of each area; the search does not take the
-root. For configuration $k$, $e_k$ is this error with sincere voters and $b_k$ with 30 %
-burying.
+root. For configuration $k$, $e_k^s$ is this error in the scenario $s$.
 
 == The objective
 
-$ J = op("trimmed mean", limits: #true)_k (0.25 e_k + 0.75 b_k) + 0.0001 dot "complexity", $
-lower being better, the focus configurations (@ch-sets) each counting as 3 configurations
-and never trimmed. On them a method must bury no worse than `search_6`, a hard rule: with
-$b_k$ the burial error and
-$ "behind" = sum_(k in "focus") max(0, b_k / b_k ("search_6") - 1), $
-a method of $"behind" > 0$ gets $1 + "behind"$ added to $J$. It ranks below every method
-that keeps the rule, whose $J$ is far below 1, and the others among themselves by how far
-behind they are, so that the genetic programming still has a slope to climb towards the
-rule. The report shows only the methods of $"behind" = 0$. Burial weighs three times as much as the sincere error: a method that
-only resists burial is FPTP, whose sincere error is large. The trimmed mean leaves out, for
-each method, the 5 % of the configurations it does best on and the 5 % it does worst on
-($floor(0.05 K)$ of each end of $K$ configurations), so that a few configurations do not
-decide the order; the sincere and the burial error reported with $J$ are the means over the
-same kept configurations. A method that fails or takes too long has $J = infinity$.
+$ J = op("trimmed mean", limits: #true)_k lr((1/3 e_k^"sincere" + 1/6 e_k^"both, first" + 1/6 e_k^"both, score" + 1/3 e_k^"answered")) + 0.0001 dot "complexity", $
+lower being better: a third sincere voters, a third the stress test and a third the burial
+that pays (`evaluate.WEIGHTS`). A method that only resists burial is FPTP, whose sincere
+error is large. The trimmed mean leaves out, for each method, the 5 % of the configurations
+it does best on and the 5 % it does worst on ($floor(0.05 K)$ of each end of $K$
+configurations), so that a few configurations do not decide the order; the errors of the
+scenarios reported with $J$ (_both_ the mean of the two polls) are the means over the same
+kept configurations. A method that fails or takes too long has $J = infinity$.
 
 == Complexity <sec-complexity>
 
@@ -189,8 +201,8 @@ voters.
 
 #figure(table(columns: 4, align: (left, left, center, right),
   [set], [made of], [grid], [configurations],
-  [train], [12 random (seed 1); the families at 0°, scale 1, deviation 0.2; the two focus configurations], [16; the focus ones 64], [#data.sets.train.len()],
-  [wide], [train but the focus configurations; 36 random (seed 6); the families at 200°, scale 1.05, deviation 0.12], [16], [#data.sets.wide.len()],
+  [train], [12 random (seed 1); the families at 0°, scale 1, deviation 0.2; two of the web UI], [16], [#data.sets.train.len()],
+  [wide], [train but the two of the web UI; 36 random (seed 6); the families at 200°, scale 1.05, deviation 0.12], [16], [#data.sets.wide.len()],
   [validation], [20 random (seed 2); the families at 90°, scale 0.9, deviation 0.15], [24], [#data.sets.validation.len()],
   [test], [200 random (seed 3); the families at 30°, 135° and 250° (scales 1.1, 0.8, 1, deviations 0.1, 0.25, 0.3);
     out of the training distribution: 20 of 7 or 8 candidates (seed 4), 20 of deviation 0.05 or 0.4 (seed 5)],
@@ -198,11 +210,9 @@ voters.
   caption: [The sets of configurations, which share none. GP trains on `train`, the search of
     Conditionals on `wide`.])
 
-*Focus configurations.* Two configurations of the web UI (deviation 0.2) that the methods
-found by 2026-10-29 did not get right are in the training set on a grid of 64, each counting
-as 3 configurations in $J$ and never trimmed (`configs.focus_configs`): four candidates
-nearly on a diagonal, the two in the middle close together, and three candidates around a
-fourth. They are in no other set: the search of Conditionals keeps one grid for all its maps.
+The two configurations of the web UI in `train` are its Setup 2 and Setup 3
+(`configs.web_configs`, deviation 0.2): four candidates nearly on a diagonal, the two in the
+middle close together, and three candidates around a fourth. They count as any other.
 
 A configuration is left out of every set where a candidate is nearer than 0.1 to a wall, or
 nearer than 0.05 to the strip the geometric diagram leaves empty along the walls: such a
@@ -240,31 +250,38 @@ the test, and random ones with a candidate near a wall and wide voters.
 
 = Making the scoring fast <ch-fast>
 
-Scoring a method runs its blocks on the voters of every configuration, sincerely and buried
-at every pair of frontrunners (about five a configuration). On a grid of 324 points that is
-a few hundred small numpy calls for every configuration, where the calls cost more than the
-arithmetic. What the search does about it:
+Scoring a method runs its blocks on the voters of every configuration, sincerely and in each
+of the burials at every pair of frontrunners (about five a configuration). On a grid of 324
+points that is hundreds of small numpy calls for every configuration, where the calls cost
+more than the arithmetic. What the search does about it:
 
+- What a method elects in the scenarios of @sec-burial follows from what it elects where the
+  voters vote in one of five ways, the *states* (`evaluate.STATES`): sincerely; both camps
+  burying, against the frontrunners of either poll; only the one, and only the other camp
+  burying, against the two with the highest mean scores. In the answered burial, where a
+  frontrunner wins sincerely, the other one wins instead if it does with its camp burying
+  alone, unless the first one still wins with both camps burying (`evaluate.elected`). The
+  tests check the winners against `Burial` run on the voters.
 - The shares of the voters every method of the grammar can read are computed once for every
-  configuration and kept (`Prepared`), and so are those of the voters who bury, at every pair
-  of frontrunners (`Prepared.buried`): they do not depend on the method. The tables of all
-  score ballots of a configuration are kept while it is prepared, so each is built once.
-- The configurations with the same number of candidates are one row of points (`Batch`):
-  their sincere voters one after another, and likewise their buried ones, of every pair of
-  frontrunners. A method decides each point on its own, so it is evaluated once on each row,
-  8 calls for the 20 training configurations instead of about 115, and elects at every point
-  what it elects on the configuration alone. The rankings of a row are those of all its
-  configurations, each configuration's voters having none of the others'.
+  configuration and kept (`Prepared`), and so are those of the voters in each state
+  (`Prepared.rows`): they do not depend on the method. The tables of all score ballots of a
+  configuration are kept while it is prepared, so each is built once, and forgotten then.
+- The configurations with the same number of candidates are one row of points (`Batch`),
+  their voters in all five states one after another. A method decides each point on its own,
+  so it is evaluated once on each row, 4 calls for the 20 training configurations instead of
+  about 420, and elects at every point what it elects on the configuration alone. The
+  rankings of a row are those of all its configurations, each configuration's voters having
+  none of the others'.
 - What every subtree that elects or chooses candidates gives is remembered for each row
   (`Memo`, 256 MB a process, the least recently used going first): a child of the genetic
   programming keeps most of its parent, an enumeration most of the smaller methods. A block
   runs its children on the voters it got, so a subtree gives the same wherever it is.
 - The maps of the library of @ch-conditional and the report score one configuration at a
-  time (`Prepared.winners`), remembering what burial takes from a score ballot (`MemoGrid`).
+  time, a `Batch` of its own.
 
-On 300 consecutive methods of a genetic programming run a method takes about 50--70 ms
-instead of 150 ms, with the same errors to the last digit, and a worker is ready in half
-the time; what is left is mostly arithmetic (majority judgment, the pairwise blocks).
+With the one burial of before 2026-12-28, 300 consecutive methods of a genetic programming
+run took about 50--70 ms each instead of 150 ms; the five states take about a fifth more.
+What is left is mostly arithmetic (majority judgment, the pairwise blocks).
 
 - The compiled kernels run in the worker's own thread, not handed to a thread pool chunk by
   chunk.
@@ -289,55 +306,64 @@ goes on without scoring any method twice.
 = The search of Conditionals <ch-conditional>
 
 `yee-search conditional` scores every Conditional of two methods of a library, and of two
-conditions and three methods, exactly, without running a block for any of them.
+conditions and three methods, without running a block for any of them.
 
 == The library and its maps
 
 The library is every method of the grammar of at most 8 blocks (enumerated, not drawn), the
 methods of `yeelab.build.methods` the grammar can build and the best of the GP runs. For each
-one and each configuration its *map* is kept: the winner at every point, sincerely and
-buried (`maps/`, shared by every run). Methods with the same maps everywhere are one: of
-8712 methods 818 differ on `wide`.
+one and each configuration its *map* is kept: the winner at every point in each of the five
+states of the voters (@ch-fast; `maps/`, shared by every run). Methods with the same maps
+everywhere are one: of 8644 methods 921 differ on `wide`.
 
 == Why the maps are enough
 
-Burial is pointwise: the poll names the frontrunners at a point from the sincere first
-choices, whatever the method, and the method then runs on the buried voters of the point.
-So a Conditional buried elects where its condition is true buried what its first branch
-elects buried, else what its second does,
-$ "Burial"("Conditional"(c, A, B)) = "where"(c_"buried", A_"buried", B_"buried"), $
+The states are pointwise: a poll names the frontrunners at a point among the sincere voters,
+whatever the method, and the method then runs on the voters of the point as they bury. So a
+Conditional elects in a state $s$ where its condition is true in it what its first branch
+elects in it, else what its second does,
+$ "Conditional"(c, A, B)_s = "where"(c_s, A_s, B_s), $
 and a condition $X == Y$ is where the maps of $X$ and $Y$ agree. The maps of the library give
-the maps of every Conditional of it; the tests check them against the blocks run.
+the maps of every Conditional of it, and those its winners in the scenarios; the tests check
+them against the blocks run.
 
 == Every Conditional at once
 
 The loss of a point depends only on its winner, so with $l_X$ the losses of method $X$ at
-every point (of every configuration, sincere and buried, weighted as in $J$),
+every point (of every configuration in every state, weighted as in $J$),
 $ J("Conditional"(c, A, B)) = c dot l_A + (1 - c) dot l_B + "cost", $
 a part of $A$ alone and a part of $B$ alone. For a condition, the best two methods are the
 best $A$ of the first part and the best $B$ of the second, and the products $c dot l_X$ of
-all conditions with all methods are one matrix product: about $1.5 dot 10^12$ Conditionals
-in 20 minutes, under a nanosecond each. The conditions are where a method elects someone,
+all conditions with all methods are one matrix product: about $2 dot 10^12$ Conditionals,
+a third of a nanosecond each on 4 cores. The conditions are where a method elects someone,
 `Top` or `Lead` of a tally against every threshold, $X == Y$ of every two methods of the
-library (about 300 000 that differ), and `&` of two of the best of those, each maybe
+library (about 340 000 that differ), and `&` of two of the best of those, each maybe
 negated: with $A$ and $B$ swapped, every `&` and `|`.
+
+That is exact but for the answered burial. Whether it pays depends on whom the whole
+Conditional elects with it and without it, which is not a part of $A$ alone and a part of
+$B$ alone. The products count what burial makes worse for a branch, where it pays, if the
+condition takes that branch at the votes of the camp that buries alone, and everything else
+of it if the condition does so at the sincere votes (`Search.losses`): exact wherever burial
+does not change the condition.
 
 Two levels separate as well:
 $ J("Conditional"(c_1, A_1, "Conditional"(c_2, A_2, B))) = & c_1 dot l_(A_1) + (not c_1 and c_2) dot l_(A_2) \
   & + (not c_1 and not c_2) dot l_B + "cost", $
 three parts of one method each, so one matrix product a pair of conditions gives the best
-three methods. Every two of about 1900 conditions are tried: the best of all, and the best
+three methods. Every two of about 2000 conditions are tried: the best of all, and the best
 agreements $X == Y$ of FPTP, the two-round system and D20 with any other method.
 
 == Exact scores
 
-The matrix products sum over the points, which the trimmed mean and the complexity do not:
-the products leave out the 5 % easiest and hardest configurations for all methods alike
-(by the median error of the library, as a method's best and worst configurations are mostly
-those) and pay for every block of each part. The best of them, by the products, are then
-scored exactly. They are ranked five ways: by $J$, without the cost of the complexity
-("raw", to see whether a Conditional helps at all), the methods of the library alone, and
-two levels by $J$ and raw.
+The matrix products sum over the points, which the trimmed mean, the complexity and the
+answered burial do not: the products leave out the 5 % easiest and hardest configurations for
+all methods alike (by the median error of the library, as a method's best and worst
+configurations are mostly those), pay for every block of each part and share the answered
+burial out between the branches. The best of them, by the products, are then scored exactly,
+ten times as many as are kept. They are ranked five ways: by $J$, without the cost of the
+complexity ("raw", to see whether a Conditional helps at all), the methods of the library
+alone, and two levels by $J$ and raw.
 
 = The plain vocabulary <ch-plain>
 
@@ -349,10 +375,6 @@ them, at most two inside each other (`grammar.PLAIN_NESTING`). Its condition is 
 methods, whether a method elects someone, Top or Lead of the first choices or of the mean score
 against a threshold, or those combined. The Condorcet winner elects no one in a cycle, so it needs
 such a Conditional around it, a cycle being as bad as always.
-
-The hard rule of the rivals is left out, on the set `free`: on the web UI's two setups no plain
-method comes near `search_6`, so the rule would be all that $J$ measures. The setups still weigh
-three configurations each.
 
 = The coarse vocabulary <ch-coarse>
 
@@ -376,9 +398,9 @@ keeps the two-round winner where a trimmed mean of the three groups agrees with 
 are not in it. The search of Conditionals takes these leaves and the runoffs among a draw or the
 best of a trimmed mean as its library (not those among two leaves, left to the genetic
 programming), and `has_winner` of each leaf as conditions, from maps of their own that are no
-primitives (`primitives.Holds`). The rivals are left out (the set `free`), as in @ch-plain. The
-genetic programming remembers conditions as it remembers methods (`evaluate.Memo`), so a child
-that keeps its parent's `has_winner` does not compute it again.
+primitives (`primitives.Holds`). The genetic programming remembers conditions as it remembers
+methods (`evaluate.Memo`), so a child that keeps its parent's `has_winner` does not compute it
+again.
 
 = The anchored vocabulary <ch-anchored>
 
@@ -422,8 +444,8 @@ on the test set, and only the test set, of other configurations and a finer grid
 good a method is. The test set has been used to choose the methods of the web UI's rows,
 which makes their test scores somewhat too good; a new set of the same kind, used once, tells
 how much. Two methods are best compared configuration by configuration: the table of
-@ch-results gives on how many test configurations a method buries better than Star Two Round
-and on how many worse.
+@ch-results gives on how many test configurations a method errs less than Star Two Round
+and on how many more, by the error that $J$ is the mean of.
 
 = Running it <ch-run>
 
@@ -441,21 +463,25 @@ A run of the search of Conditionals writes `library.json`, `train.json`,
 `validation.json`, `test.json` and `summary.md` (the table of @ch-results); a GP run
 `evals.jsonl`, `validation.jsonl`, `generations.jsonl`, `hall.json` and the report.
 `night.sh` keeps the computer from sleeping while it runs, but not with the lid closed in
-KDE. Each GP worker holds about 2.5 GB of voters and remembered subtrees.
+KDE. Each GP worker holds about 1.2 GB of voters and remembered subtrees. A run is
+not continued where its methods were scored in other scenarios, as those of before
+2026-12-28 were: its $J$ does not compare with that of the methods it would add.
 
 = The methods found <ch-results>
 
 #let shown = data.scores.pairs().sorted(key: p => p.at(1).J)
-#figure(table(columns: 7, align: (left, right, right, right, right, right, right),
-  [method], [$J$], [$J$ without cost], [sincere], [burial], [burial better / worse than STR], [complexity],
+#show table.cell.where(y: 0): set par(justify: false)
+#figure(table(columns: (auto,) + (1fr,) * 5 + (1.2fr, 1.5fr, 1.1fr), align: (left, right, right, right, right, right, right, right, right),
+  [method], [$J$], [$J$ without cost], [sincere], [both, first choices], [both, mean score], [answered],
+  [better / worse than STR], [com\-plexity],
   ..for (name, s) in shown {
-    (raw(name), [#num(s.J)], [#num(s.raw)], [#num(s.sincere)], [#num(s.burial)],
-     [#pct(s.better) / #pct(s.worse)], [#s.size])
+    (raw(name), [#num(s.J)], [#num(s.raw)], [#num(s.sincere)], [#num(s.both_first)], [#num(s.both_score)],
+     [#num(s.answered)], [#pct(s.better) / #pct(s.worse)], [#s.size])
   }),
-  caption: [The methods of the web UI's rows on the test set (230 configurations, grid 32):
-    sincere and burial are the means over the configurations $J$ keeps.])
+  caption: [The methods of the web UI's rows on the test set (230 configurations, grid 32): the
+    errors in the scenarios (@sec-burial) are the means over the configurations $J$ keeps.])
 
-The three found last, as `yeelab.build.methods` writes them (`nanson`, `d20`, `mj`, `M` and
+Three of them, as `yeelab.build.methods` writes them (`nanson`, `d20`, `mj`, `M` and
 `score_ballot` are its names):
 
 ```python

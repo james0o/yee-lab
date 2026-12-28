@@ -3,12 +3,12 @@ import itertools
 import numpy as np
 import pytest
 
-from yeelab.build import Burial, CoarseTrim
+from yeelab.build import CoarseTrim
 from yeelab.build.methods import METHODS
 
 from yeesearch.conditional import (COSTS, Conditions, SamePairs, Search, Space, block, combined, condition_size,
                                    distinct, simple)
-from yeesearch.evaluate import NODE_COST, SHARE, Prepared, errors, objective
+from yeesearch.evaluate import NODE_COST, SCENARIOS, Prepared, errors, objective
 from yeesearch.grammar import COARSE_BALLOTS, build_method, coarse_probes, complexity, size
 from yeesearch.pool import parse
 from yeesearch.primitives import MapStore, config_maps, enumerated, trees
@@ -52,13 +52,16 @@ TREES = [
 
 @pytest.mark.parametrize("tree", TREES, ids=range(len(TREES)))
 def test_maps_compose_as_the_blocks_run(space, prepared, tree):
-    """The winners of a Conditional from the maps of its primitives, sincere and buried,
+    """The winners of a Conditional from the maps of its primitives, in every scenario,
     are those of its block run on the voters, buried by Burial itself: burial is pointwise."""
-    method = block(tree)
-    composed = space.map_of(tree)
+    assert_composed(space, prepared, tree)
+
+
+def assert_composed(space, prepared, tree):
+    composed = space.winners(space.map_of(tree))
     for k, p in enumerate(prepared):
-        np.testing.assert_array_equal(composed[0, k], p.winner(method))
-        np.testing.assert_array_equal(composed[1, k], p.winner(Burial(method, SHARE)))
+        for scenario, winner in zip(SCENARIOS, p.winners(block(tree)).values()):
+            np.testing.assert_array_equal(composed[SCENARIOS.index(scenario), k], winner, err_msg=scenario)
 
 
 @pytest.mark.parametrize("tree", [TREES[0], TREES[5], TREES[6], STAR], ids=range(4))
@@ -68,7 +71,7 @@ def test_score_from_the_maps_is_the_objective(space, prepared, tree):
     fast = space.score(tree)
     assert fast["J"] == pytest.approx(direct["J"], rel=1e-12)
     assert fast["size"] == direct["size"] == complexity(method)
-    assert fast["sincere"] == pytest.approx(direct["sincere"]) and fast["burial"] == pytest.approx(direct["burial"])
+    assert all(fast[part] == pytest.approx(direct[part]) for part in ("sincere", "both", "answered"))
 
 
 def test_the_search_charges_at_least_the_complexity(space):
@@ -87,30 +90,31 @@ def screened(tree, space) -> int:
     return 1 + condition_size(tree[1], sizes) + sizes[tree[2]] + sizes[tree[3]]
 
 
-def paid(tree, space):
-    """space.score's J with the search's size instead of the complexity."""
-    return lambda score: score["J"] + NODE_COST * (screened(tree, space) - score["size"])
+def products(tree, search) -> float:
+    """The J that the products add up for a Conditional: with the size the search charges,
+    each branch losing in every state what it does where the condition takes it there."""
+    space = search.space
+    lost = np.where(space.mask_of(tree[1]), *(search.losses(space.map_of(branch)[None])[0] for branch in tree[2:]))
+    return (lost * search.share).sum() + NODE_COST * screened(tree, space)
 
 
 def test_the_search_finds_the_best_pair_of_every_condition(space):
     """The matrix product picks for every condition the A != B of the least J, as
-    scoring every pair would, by J (paying for every block) and without the cost of the size."""
+    adding up every pair would, by J (paying for every block) and without the cost of the size."""
     search = Search(space)
-    np.testing.assert_allclose(search.alone(), [paid(item, space)(space.score(item)) for item in space.items], rtol=1e-6)
+    np.testing.assert_allclose(search.alone(), [space.score(item)["J"] for item in space.items], rtol=1e-6)
     first = simple(search).unique()
     same = SamePairs(search, 40).unique()
     both = combined(search, [same[k] for k in range(min(6, len(same)))])
     for conditions in (first, same, both):
         pools, best = search.run(conditions)
         for k in range(0, len(conditions), max(1, len(conditions) // 8)):
-            scores = [paid(tree, space)(space.score(tree)) for a, b in itertools.permutations(space.items, 2)
-                      for tree in [("if", conditions[k], a, b)]]
+            scores = [products(("if", conditions[k], a, b), search) for a, b in itertools.permutations(space.items, 2)]
             assert best[k] == pytest.approx(min(scores), abs=1e-5)
         for name, cost in COSTS.items():
             pool = pools[name]
             tree = ("if", conditions[int(pool.condition[0])], space.items[pool.a[0]], space.items[pool.b[0]])
-            score = space.score(tree)
-            assert pool.J[0] == pytest.approx(paid(tree, space)(score) - (NODE_COST - cost) * screened(tree, space),
+            assert pool.J[0] == pytest.approx(products(tree, search) - (NODE_COST - cost) * screened(tree, space),
                                               abs=1e-5)
 
 
@@ -140,7 +144,7 @@ def test_enumeration_is_every_tree_by_its_blocks():
 
 def test_a_has_winner_condition_composes_from_its_map(tmp_path, prepared):
     """The map of a condition (primitives.Holds) gives the Conditional of `holds` as the
-    blocks run, sincere and buried; the condition is no primitive of the search, only a
+    blocks run, in every scenario; the condition is no primitive of the search, only a
     condition of it, never negated in an &."""
     probes = coarse_probes([TWO, FPTP])
     assert probes == [repr(CoarseTrim(COARSE_BALLOTS[levels]).has_winner(METHODS[name]))
@@ -149,12 +153,7 @@ def test_a_has_winner_condition_composes_from_its_map(tmp_path, prepared):
     for k in range(COUNT):
         store.add(k, SOURCES + probes, config_maps("train", k, GRID, SOURCES + probes, measures=True))
     space = Space(store, SOURCES, probes=probes)
-    tree = ("if", ("holds", probes[0]), TWO, CONDORCET)
-    method = block(tree)
-    composed = space.map_of(tree)
-    for k, p in enumerate(prepared):
-        np.testing.assert_array_equal(composed[0, k], p.winner(method))
-        np.testing.assert_array_equal(composed[1, k], p.winner(Burial(method, SHARE)))
+    assert_composed(space, prepared, ("if", ("holds", probes[0]), TWO, CONDORCET))
     search = Search(space)
     first = simple(search)
     assert ("holds", probes[0]) in first.trees and probes[0] not in search.space.items

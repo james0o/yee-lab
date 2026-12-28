@@ -1,9 +1,9 @@
 """The morning after a run: the best methods found and every method of
 yeelab.build.methods scored on the test set, on a finer grid, which is the real result.
 
-Besides J at the share of the training (SHARE), the burial error at other shares, and J
-over the groups of the test set: the random configurations, the hand-made ones and those
-out of the training distribution (more candidates, other voters)."""
+Besides J at the share of the training (SHARE) and its parts, J at other shares of burying
+voters, and J over the groups of the test set: the random configurations, the hand-made
+ones and those out of the training distribution (more candidates, other voters)."""
 
 import json
 import math
@@ -17,7 +17,7 @@ from scipy.stats import spearmanr
 from yeelab.build.methods import METHODS
 
 from yeesearch.configs import SETS
-from yeesearch.evaluate import BURIED, NODE_COST, PIXEL_MEDIAN, SCENARIOS, SCORER, SHARE, SINCERE, TRIM, objective
+from yeesearch.evaluate import NODE_COST, PIXEL_MEDIAN, SCENARIOS, SCORER, SHARE, TRIM, WEIGHTS, objective
 from yeesearch.pool import Archive, Workers, append_jsonl, parse, read_jsonl, synced
 
 TEST_SIZE = 32  # Spearman's rho of the known methods' order against 64 is 0.999 already at 24
@@ -29,18 +29,17 @@ console = Console(width=120)
 
 def best_found(run: Path, top: int) -> list[str]:
     """The `top` methods of the hall of fame, by their J on the validation set, those
-    without one last; only those that bury no worse than the rivals of the focus
-    configurations (behind 0, evaluate.objective), the others are of no interest."""
-    hall = [entry for entry in json.loads((run / "hall.json").read_text()) if entry.get("behind", 0.0) <= 0]
+    without one last."""
+    hall = json.loads((run / "hall.json").read_text())
     return [entry["method"] for entry in sorted(hall, key=lambda e: (e["validation"] is None, e["validation"] or 0,
                                                                        e["J"]))[:top]]
 
 
 def summary(source: str, per_config: list[dict | None], share: str) -> dict:
-    """J, sincere and burial error of a method at `share` over the configurations of
-    `per_config` (score_config's results), inf where it failed on any."""
+    """J and its parts of a method at `share` over the configurations of `per_config`
+    (score_config's results), inf where it failed on any."""
     if any(result is None for result in per_config):
-        return {"J": math.inf, "sincere": math.inf, "burial": math.inf}
+        return {"J": math.inf, "sincere": math.inf, "both": math.inf, "answered": math.inf}
     scenario_errors = {scenario: [result[share][scenario] for result in per_config]
                        for scenario in SCENARIOS}
     return objective(parse(source), scenario_errors)
@@ -50,7 +49,7 @@ def run_report(run: Path | None, top: int = 20, size: int = TEST_SIZE, workers: 
                cache_dir: Path = RUNS, found: list[str] | None = None, names: dict[str, str] | None = None):
     """Scores the best methods of the run (none for None) and the methods of
     yeelab.build.methods on a set, writes report.json into the run and prints a table.
-    What a method scores on a configuration is cached in cache_dir/<set>-<size>.jsonl
+    What a method scores on a configuration is cached in cache_dir/<set>-<size>-<SCORER>.jsonl
     for all runs, so the known methods are scored once and a stopped report goes on.
     `found`: the methods to score instead of the run's hall of fame, `names` {source:
     name} of them."""
@@ -60,7 +59,6 @@ def run_report(run: Path | None, top: int = 20, size: int = TEST_SIZE, workers: 
     sources = list(dict.fromkeys(found + list(names)))
     configs = SETS[set_name]()
     cache_dir.mkdir(parents=True, exist_ok=True)
-    # the errors of each Scorer apart: test-32.jsonl holds those of before 2026-10-28 (marginal, around the candidates)
     cache = _Cache(cache_dir / f"{set_name}-{size}-{SCORER}.jsonl")
     todo = {index: [source for source in sources if (config.name, source) not in cache.results]
             for index, config in enumerate(configs)}
@@ -114,15 +112,18 @@ class _Cache:
 def _print(rows: list[dict], set_name: str, size: int):
     """The table of the methods by J, and the expressions of the methods found below it."""
     groups = [group for group in GROUPS if any(group in row for row in rows)]
-    table = Table(title=f"{set_name} set, grid {size}, pixel median {PIXEL_MEDIAN}: J = mean({SINCERE} sincere + {BURIED} burial) "
+    parts = " + ".join(f"{weight:.2f} {name}" for name, weight in WEIGHTS.items())
+    table = Table(title=f"{set_name} set, grid {size}, pixel median {PIXEL_MEDIAN}: J = mean({parts}) "
                         f"without {TRIM:.0%} of the configurations at each end + {NODE_COST} size",
-                  caption="burial: at 30 % of the voters, then at 20 and 45 %; the groups: J on part of the set")
-    for column in ("", "J", "sincere", "burial", *(f"{100 * s:.0f} %" for s in SHARES[1:]), *groups, "size"):
+                  caption="both: the mean of both_first and both_score, where both camps bury everywhere; answered: "
+                          "where burial pays and has no answer; 20 and 45 %: J where that share of the voters buries, "
+                          "not 30 %; the groups: J on part of the set")
+    for column in ("", "J", "sincere", "both", "answered", *(f"{100 * s:.0f} %" for s in SHARES[1:]), *groups, "size"):
         table.add_column(column, justify="left" if not column else "right", no_wrap=True)
     for row in rows:
         main = row[str(SHARE)]
-        table.add_row(row["name"], f"{main['J']:.4f}", f"{main['sincere']:.4f}", f"{main['burial']:.4f}",
-                      *(f"{row[str(s)]['burial']:.4f}" for s in SHARES[1:]),
+        table.add_row(row["name"], *(f"{main[key]:.4f}" for key in ("J", "sincere", "both", "answered")),
+                      *(f"{row[str(s)]['J']:.4f}" for s in SHARES[1:]),
                       *(f"{row[group]:.4f}" for group in groups), str(main.get("size", "")))
     console.print(table)
     for row in rows:

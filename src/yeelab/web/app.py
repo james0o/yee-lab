@@ -39,7 +39,7 @@ MAX_CANDIDATES = 8
 # The candidates the page starts with.
 CANDIDATES = [[0.6, 0.35], [0.25, 0.4], [0.35, 0.3], [0.5, 0.5], [0.3, 0.7]]
 # The candidates the page offers to start from again, the first the one it starts with; 2 and 3
-# are the two the search weighs most (search/src/yeesearch/configs.py, focus_configs).
+# are also in the training set of the search (search/src/yeesearch/configs.py, web_configs).
 SETUPS = {
     "Setup 1": CANDIDATES,
     "Setup 2": [[0.271, 0.713], [0.41, 0.555], [0.494, 0.476], [0.632, 0.344]],

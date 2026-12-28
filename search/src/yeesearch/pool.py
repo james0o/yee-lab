@@ -20,7 +20,7 @@ import yeelab.threads
 from yeelab.build.blocks import CombinedCondition, Threshold, WinnerComparison
 
 from yeesearch.configs import SETS
-from yeesearch.evaluate import SHARE, Prepared, errors, objective, warm
+from yeesearch.evaluate import SHARE, Batch, Prepared, errors, objective, warm
 
 NAMESPACE = {name: getattr(yeelab.build, name) for name in yeelab.build.__all__}
 NAMESPACE |= {"CombinedCondition": CombinedCondition, "Threshold": Threshold, "WinnerComparison": WinnerComparison}
@@ -59,8 +59,7 @@ def _start_worker(prepared: tuple[tuple[str, int], ...] = ()):
 def prepare(set_name: str, size: int) -> list[Prepared]:
     key = (set_name, size)
     if key not in _prepared:
-        # each with its buried voters at once, while the tables of its score ballots are kept
-        _prepared[key] = [Prepared.of(config, config.grid or size, bury=SHARE) for config in SETS[set_name]()]
+        _prepared[key] = [Prepared.of(config, size, bury=SHARE) for config in SETS[set_name]()]
     return _prepared[key]
 
 
@@ -70,8 +69,7 @@ def score_method(source: str, set_name: str, size: int) -> dict:
     method = parse(source)
     scenario_errors = errors(method, prepare(set_name, size))
     result = objective(method, scenario_errors)
-    rounded = {name: [value if value is None else round(value, 6) for value in values]
-               for name, values in scenario_errors.items()}
+    rounded = {name: [round(value, 6) for value in values] for name, values in scenario_errors.items()}
     return result | {"errors": rounded, "seconds": round(time.perf_counter() - start, 3)}
 
 
@@ -80,15 +78,14 @@ def score_config(set_name: str, index: int, size: int, sources: list[str], share
     (the sincere error the same at every share), None where a method fails: the many
     configurations of the test set one at a time, so that a worker never holds the voters
     of more than one."""
-    config = SETS[set_name]()[index]
-    prepared = Prepared.of(config, config.grid or size)
+    prepared = Prepared.of(SETS[set_name]()[index], size)
+    batches = {str(share): Batch([prepared], share) for share in shares}
     out = {}
     for source in sources:
         try:
             method = parse(source)
-            out[source] = {str(share): {name: prepared.scorer.relative(winner)
-                                        for name, winner in prepared.winners(method, share).items()}
-                           for share in shares}
+            out[source] = {share: {name: error for name, (error,) in batch.errors(method).items()}
+                           for share, batch in batches.items()}
         except Exception:  # noqa: BLE001 -- a baseline that cannot run here scores nothing
             out[source] = None
     return out
