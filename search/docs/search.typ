@@ -40,8 +40,8 @@ row "Found by search".
 
 A method is a tree of blocks of `yeelab.build` (docs/math.pdf, chapter on the voting
 methods): ballots (`Plurality`, `BordaCount`, `AntiPlurality`, `Score`), totals
-(`Tally` of the mean or the median, `Weakest`), pairwise comparisons (`Margins`,
-`ScoreComparisons`, `StrongestPaths`), methods (`Highest`, `Eliminate`, `Unbeaten`,
+(`Tally` of the mean, the median or the graduated median, `Weakest`), pairwise comparisons
+(`Margins`, `ScoreComparisons`, `StrongestPaths`), methods (`Highest`, `Eliminate`, `Unbeaten`,
 `DescendingCoalitions`), sets of candidates (`Highest(..., n=2)`, `Smith`, the union `|`
 of two winners) and conditions (`A == B`, a measure `Top` or `Lead` against a threshold,
 `&`, `|`) for `Conditional(condition, when_true, when_false)`.
@@ -325,7 +325,7 @@ The library is every method of the grammar of at most 8 blocks (enumerated, not 
 methods of `yeelab.build.methods` the grammar can build and the best of the GP runs. For each
 one and each configuration its *map* is kept: the winner at every point in each of the five
 states of the voters (@ch-fast; `maps/`, shared by every run). Methods with the same maps
-everywhere are one: of 8644 methods 921 differ on `wide`.
+everywhere are one: of 11337 methods 1092 differ on `wide`.
 
 == Why the maps are enough
 
@@ -380,7 +380,7 @@ alone, and two levels by $J$ and raw.
 = The plain vocabulary <ch-plain>
 
 With `--plain` both searches use only methods that are simple to explain, each one a leaf: FPTP,
-Two Round, the Condorcet winner, DAC, D20, MJ, the trimmed means of the six scores and of Coarse(..., levels=3)
+Two Round, the Condorcet winner, DAC, D20, MJ, graduated MJ, the trimmed means of the six scores and of Coarse(..., levels=3)
 at a trim of 0, 5, ..., 45 or 49 (a trim of 0 is Score), and Coarse(..., levels=2), whose trim changes nothing:
 of two scores the trimmed mean orders the candidates as the mean does. Only a Conditional joins
 them, at most two inside each other (`grammar.PLAIN_NESTING`). Its condition is a comparison of two
@@ -439,9 +439,9 @@ voter moves, and anchors, which burial moves little or not at all.
 
 *Scored methods* are all on the ballot Score(6), as the highest of some totals: the mean, the
 trimmed mean at 5, ..., 45 or 49 (both ends), the low-trimmed mean at 10, ..., 70 (only the
-voters who give the least are taken off, `Tally(..., side="low")`), and the judgment at the
+voters who give the least are taken off, `Tally(..., side="low")`), the judgment at the
 quantile 0.4 or the median (majority judgment, `Tally(..., statistic="median",
-quantile=q)`).
+quantile=q)`), and the graduated one (`Tally(..., statistic="graduated")`).
 
 *Anchors* are FPTP, Two Round, D20, IRV, the three-round system, and the Condorcet winner
 resistant to a margin $m$ = 0.03, 0.05 or 0.08 (`Conditional(Dominance(Margins(Pairwise()))

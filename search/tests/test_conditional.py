@@ -138,7 +138,7 @@ def test_enumeration_is_every_tree_by_its_blocks():
     for blocks in range(1, 7):
         for node in trees("method", blocks, memo):
             assert size(build_method(node)) == blocks
-    assert len(enumerated(5)) == 1 + 24 + 30 + 15
+    assert len(enumerated(5)) == 1 + 29 + 34 + 15
     assert len(set(enumerated(6))) == len(enumerated(6))
 
 

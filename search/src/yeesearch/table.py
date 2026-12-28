@@ -26,6 +26,8 @@ ALIASES = {  # the subtrees the search uses most that have no name in yeelab.bui
     "cmp2_ties": 'ScoreComparisons(Score(2, power=1.5), tie_weight=1.0)',
     "median6": 'Tally(Score(6, power=1.5), statistic="median")',
     "median2": 'Tally(Score(2, power=1.5), statistic="median")',
+    "graduated6": 'Tally(Score(6, power=1.5), statistic="graduated")',
+    "graduated2": 'Tally(Score(2, power=1.5), statistic="graduated")',
     "top2": 'Highest(Tally(Plurality()), n=2)',
     "top3": 'Highest(Tally(Plurality()), n=3)',
 }

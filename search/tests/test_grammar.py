@@ -87,7 +87,7 @@ def plain(whole_grammar):
 def test_the_plain_vocabulary_has_only_its_leaves_joined_by_conditionals(plain):
     rng = random.Random(0)
     allowed = {"plurality", "score", "tally", "top", "lead", "threshold", "same", "both", "elects", "conditional",
-               "fptp", "two_round", "condorcet", "dac", "d20", "mj", "coarse_2", "trimmed"}
+               "fptp", "two_round", "condorcet", "dac", "d20", "mj", "gmj", "coarse_2", "trimmed"}
     assert set(RULES) == allowed
     trees = grammar.ramped(rng, 200, range(3, 9))
     assert all(check(tree) and nesting(tree) <= PLAIN_NESTING for tree in trees)
@@ -110,7 +110,7 @@ def test_plain_trees_of_known_methods(plain):
 
 
 def test_every_plain_leaf_reads_the_cached_shares():
-    assert len(plain_leaves()) == 7 + 2 * len(TRIMS)
+    assert len(plain_leaves()) == 8 + 2 * len(TRIMS)
     for source in plain_leaves():
         assert Burial(parse(source), 0.3).needs <= NEEDS
 
@@ -257,6 +257,7 @@ def test_anchored_trees_of_known_methods(anchored):
     assert from_block(METHODS["star"]) == Node("score_runoff", (0.0,), (Node("finalists", (2,), (Node("mean_totals"),)),))
     assert from_block(METHODS["mj"]) == Node("highest", (), (Node("median_totals", (0.5,)),))
     assert from_block(METHODS["quantile_40"]) == Node("highest", (), (Node("median_totals", (0.4,)),))
+    assert from_block(METHODS["gmj"]) == Node("highest", (), (Node("graduated_totals"),))
     assert from_block(METHODS["trimmed"]) == Node("highest", (), (Node("trimmed_totals", (25,)),))
     assert from_block(METHODS["resistant"]) is None  # a margin of 0.1 is not one of RESISTANT
     low = Highest(Tally(Score(6, power=1.5), trim=30, side="low"))
@@ -264,7 +265,7 @@ def test_anchored_trees_of_known_methods(anchored):
     dominance = Threshold(Dominance(ScoreComparisons(Score(6, power=1.5))), 0.05)
     assert from_block(dominance, "condition") == Node(
         "threshold", (0.05, True), (Node("dominance", (), (Node("score_comparisons", (0.0,), (Node("score", (6,)),)),)),))
-    for name in ("borda", "koth", "schulze", "search_1", "coarse_3", "gmj"):
+    for name in ("borda", "koth", "schulze", "search_1", "coarse_3"):
         assert from_block(METHODS[name]) is None
 
 

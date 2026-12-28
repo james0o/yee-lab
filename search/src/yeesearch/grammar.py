@@ -13,8 +13,8 @@ the constructors accept, nearly always (build() checks). The types:
     condition  a Condition: two methods compared, a measure against a threshold, and those
              combined
     measure  Top or Lead of a Tally of the mean
-    totals   CandidateTotals; tally a Tally (of the mean or the median); mean a Tally of
-             the mean
+    totals   CandidateTotals; tally a Tally (of the mean, the median or the graduated median);
+             mean a Tally of the mean
     diffs    PairDiffs; cyclic those that can form a cycle (Smith and StrongestPaths need them)
     ballot   a Ballot; score a score ballot
 
@@ -40,8 +40,8 @@ PLAIN_NESTING deep, but a chain that repeats one step with one change each time 
 elects whom X does, X, else" for one X after another) is as deep as one (CHAINS, nesting).
 
 restrict_to_anchored() narrows it to the anchored vocabulary: scored methods that burial moves
-(the mean, the trimmed means of both ends or the low end only, majority judgment and its
-quantile 0.4, all on Score(6)) next to anchors that it moves little or not at all (FPTP, the
+(the mean, the trimmed means of both ends or the low end only, majority judgment, its
+quantile 0.4 and the graduated one, all on Score(6)) next to anchors that it moves little or not at all (FPTP, the
 two-round system, D20, IRV, the three-round one and the Condorcet winner resistant to a
 margin, ANCHORED_NAMED, RESISTANT). They are joined by three kinds of block: a Conditional, a
 runoff on the scores of each ballot (score_runoff) among the finalists of a scored method
@@ -78,7 +78,7 @@ COARSE_BALLOTS = {
     for levels in COARSE_LEVELS
 }  # of the plain vocabulary (2 and 3) and of the coarse one
 TRIMS = (*range(0, 50, 5), 49)  # of a Tally in the plain vocabulary; the median itself is MJ, a method of its own
-PLAIN_NAMED = ("fptp", "two_round", "condorcet", "dac", "d20", "mj")  # of yeelab.build.methods
+PLAIN_NAMED = ("fptp", "two_round", "condorcet", "dac", "d20", "mj", "gmj")  # of yeelab.build.methods
 PLAIN_NESTING = 2  # Conditionals inside each other in the plain vocabulary, and in the coarse one
 CHAINS = False  # whether a chain that repeats one step is as deep as one Conditional (nesting): in the coarse one
 COARSE_NAMED = ("fptp", "two_round", "condorcet")  # of yeelab.build.methods: burial moves neither fptp nor two_round much
@@ -119,6 +119,7 @@ RULES = {rule.name: rule for rule in [
     # totals
     _rule("tally", "totals tally mean", "ballot", (), lambda p, c: Tally(c[0])),
     _rule("median", "totals tally", "score", (), lambda p, c: Tally(c[0], statistic="median")),
+    _rule("graduated", "totals tally", "score", (), lambda p, c: Tally(c[0], statistic="graduated")),
     _rule("weakest", "totals", "diffs", (), lambda p, c: Weakest(c[0])),
     # diffs
     _rule("margins", "diffs cyclic", "", (), lambda p, c: Margins(Pairwise())),
@@ -201,6 +202,7 @@ ANCHORED_RULES = {rule.name: rule for rule in [
     _rule("trimmed_totals", "totals", "", (TRIMS[1:],), lambda p, c: Tally(SCORE_6, trim=p[0])),
     _rule("low_totals", "totals", "", (LOW_TRIMS,), lambda p, c: Tally(SCORE_6, trim=p[0], side="low")),
     _rule("median_totals", "totals", "", (QUANTILES,), lambda p, c: Tally(SCORE_6, statistic="median", quantile=p[0])),
+    _rule("graduated_totals", "totals", "", (), lambda p, c: Tally(SCORE_6, statistic="graduated")),
     _rule("dominance", "measure", "diffs", (), lambda p, c: Dominance(c[0])),
     *(_rule(name, "method leaf", "", (), lambda p, c, method=METHODS[name]: method) for name in ANCHORED_NAMED),
     _rule("resistant", "method leaf", "", (RESISTANT,), lambda p, c: _resistant(p[0])),
@@ -546,15 +548,15 @@ class _Unknown(Exception):
 
 def _anchored_totals(block: Tally) -> Node:
     """The tree of a Tally of the anchored vocabulary: the first choices, or the mean, the
-    trimmed mean, the low-trimmed mean or the quantile judgment of Score(6)."""
+    trimmed mean, the low-trimmed mean, the quantile judgment or the graduated one of Score(6)."""
     if repr(block) == repr(FIRST_CHOICES):
         return Node("first_tally")
     if block.ballot != SCORE_6:
         raise _Unknown(repr(block))
     if block.statistic == "median":
         return Node("median_totals", (block.quantile,))
-    if block.statistic != "mean":
-        raise _Unknown(repr(block))
+    if block.statistic == "graduated":
+        return Node("graduated_totals")
     if not block.trim:
         return Node("mean_totals")
     return Node("low_totals" if block.side == "low" else "trimmed_totals", (block.trim,))
@@ -576,6 +578,8 @@ def _from_block(block, slot: str) -> Node:  # noqa: C901 -- one case per block
             return Node("tally", (), (_from_block(block.ballot, "ballot"),))
         case Tally(statistic="median"):
             return Node("median", (), (_from_block(block.ballot, "score"),))
+        case Tally(statistic="graduated"):
+            return Node("graduated", (), (_from_block(block.ballot, "score"),))
         case Weakest():
             return Node("weakest", (), (_from_block(block.diffs, "diffs"),))
         case Margins(shares=Pairwise()):

@@ -38,7 +38,7 @@ from yeesearch.evaluate import STATES, Batch, Prepared
 from yeesearch.grammar import RULES, SCORE_BALLOTS, Invalid, Node, build_method, from_block, size
 from yeesearch.pool import Workers, parse
 
-MAX_SIZE = 8  # blocks of the enumerated methods: 8368 methods; 9 would add 58549
+MAX_SIZE = 8  # blocks of the enumerated methods: 11324 methods; 9 would add 91777
 OWN = {name: 0 if name == "elects" else 1 if rule.children else size(rule.build(tuple(v[0] for v in rule.params), []))
        for name, rule in RULES.items()}  # blocks of a rule itself: of a leaf, all it builds (Margins(Pairwise()), D20)
 BALLOTS = (Plurality(), AntiPlurality(), BordaCount(), *SCORE_BALLOTS.values())  # of the grammar's "mean"
