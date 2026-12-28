@@ -8,13 +8,13 @@
 # A third argument "plain" searches only the plain vocabulary (grammar.restrict_to_plain),
 # "coarse" only the coarse one (grammar.restrict_to_coarse), "coarse-extra" that with D20,
 # DAC and KOTH, "anchored" only the anchored one (grammar.restrict_to_anchored).
-# First every Conditional of the library, one and two levels deep (yee-search conditional,
-# about 40 minutes on 4 cores of a server), then genetic programming from their best until the
-# time given (06:00 by default: the report after it takes about 10 minutes there), then the
-# report of the GP run on the test set. Writes runs/<date>-night-conditional and
-# runs/<date>-night-gp (-plain-conditional and -plain-gp with "plain", -coarse-... and
-# -coarse-extra-... alike), the progress in night.log of the latter. A GP run stopped by a
-# power cut goes on with resume.sh (give it the same flags).
+# First every Conditional of the library, one and two levels deep (yee-search conditional:
+# an hour and a half with the one burial of before 2026-12-28, about twice that now), then
+# genetic programming from their best until the time given (06:00 by default: the report
+# after it takes an hour), then the report of the GP run on the test set. Writes
+# runs/<date>-night-conditional and runs/<date>-night-gp (-plain-conditional and -plain-gp
+# with "plain", -coarse-... and -coarse-extra-... alike), the progress in night.log of the
+# latter. A GP run stopped by a power cut goes on with resume.sh (give it the same flags).
 cd "$(dirname "$0")" || exit 1
 until=${1:-06:00}
 workers=${2:-4}
