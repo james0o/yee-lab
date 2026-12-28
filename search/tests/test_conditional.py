@@ -6,10 +6,11 @@ import pytest
 from yeelab.build import CoarseTrim
 from yeelab.build.methods import METHODS
 
-from yeesearch.conditional import (COSTS, Conditions, SamePairs, Search, Space, block, combined, condition_size,
-                                   distinct, simple)
+from yeesearch.complexity import complexity
+from yeesearch.conditional import (BLOCK, COSTS, Conditions, SamePairs, Search, Space, block, combined, distinct,
+                                   joins, simple)
 from yeesearch.evaluate import NODE_COST, SCENARIOS, Prepared, errors, objective
-from yeesearch.grammar import COARSE_BALLOTS, build_method, coarse_probes, complexity, size
+from yeesearch.grammar import COARSE_BALLOTS, build_method, coarse_probes, size
 from yeesearch.pool import parse
 from yeesearch.primitives import MapStore, config_maps, enumerated, trees
 
@@ -74,20 +75,18 @@ def test_score_from_the_maps_is_the_objective(space, prepared, tree):
     assert all(fast[part] == pytest.approx(direct[part]) for part in ("sincere", "both", "answered"))
 
 
-def test_the_search_charges_at_least_the_complexity(space):
-    """The search adds up the complexities of a Conditional's parts: never less than its
-    complexity, which pays for a shared block once."""
+def test_the_search_pays_for_a_shared_block_once(space):
+    """What the search charges is the complexity, but for what repeats another part with a change."""
     for tree in TREES[:6]:  # one level: the last is nested
-        assert complexity(block(tree)) <= screened(tree, space)
+        assert complexity(block(tree)) == pytest.approx(screened(tree, space), abs=0.02)
 
 
-def screened(tree, space) -> int:
-    """The size the search charges a tree with: of a Conditional, one block, its
-    condition's and its branches' complexities added up (no block shared)."""
-    if isinstance(tree, str):
-        return complexity(block(tree))
-    sizes = dict(zip(space.items, space.sizes))
-    return 1 + condition_size(tree[1], sizes) + sizes[tree[2]] + sizes[tree[3]]
+def screened(tree, space) -> float:
+    """The size the search charges a Conditional with: what its condition and branches have, once
+    each (Space.pieces), and what each pays for beside that."""
+    has, cost = space.pieces
+    rows = space.reads(tree[1]) + [space.index[item] for item in tree[2:]]
+    return BLOCK * (1 + joins(tree[1])) + has[rows].any(axis=0) @ cost + space.rest[rows].sum()
 
 
 def products(tree, search) -> float:
@@ -100,7 +99,7 @@ def products(tree, search) -> float:
 
 def test_the_search_finds_the_best_pair_of_every_condition(space):
     """The matrix product picks for every condition the A != B of the least J, as
-    adding up every pair would, by J (paying for every block) and without the cost of the size."""
+    adding up every pair would, by J (paying for a shared block once) and without the cost of the size."""
     search = Search(space)
     np.testing.assert_allclose(search.alone(), [space.score(item)["J"] for item in space.items], rtol=1e-6)
     first = simple(search).unique()
@@ -127,7 +126,7 @@ def test_alike_methods_are_one_primitive(store):
 def test_unique_conditions_drop_the_alike_and_the_constant(space):
     search = Search(space)
     conditions = Conditions(search, [("same", FPTP, TWO), ("differ", FPTP, TWO), ("same", FPTP, TWO),
-                                     ("above", 0, 0.0)], [11, 11, 11, 4])
+                                     ("above", 0, 0.0)])
     unique = conditions.unique()
     assert unique.trees[:2] == [("same", FPTP, TWO), ("differ", FPTP, TWO)]
     assert ("above", 0, 0.0) not in unique.trees  # some first choices everywhere: always true
@@ -157,7 +156,7 @@ def test_a_has_winner_condition_composes_from_its_map(tmp_path, prepared):
     search = Search(space)
     first = simple(search)
     assert ("holds", probes[0]) in first.trees and probes[0] not in search.space.items
-    assert condition_size(("holds", probes[0]), {}) == complexity(parse(probes[0]))
+    assert Conditions(search, [("holds", probes[0])]).sizes[0] == pytest.approx(complexity(parse(probes[0])), abs=0.01)
     both = combined(search, [("holds", probes[0]), ("same", FPTP, TWO)])
     assert both.trees == [("and", ("holds", probes[0]), ("same", FPTP, TWO)),
                           ("and", ("holds", probes[0]), ("differ", FPTP, TWO))]

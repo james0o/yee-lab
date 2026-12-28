@@ -128,58 +128,66 @@ kept configurations. A method that fails or takes too long has $J = infinity$.
 
 == Complexity <sec-complexity>
 
-The complexity counts the blocks of a method, so that of two methods that err alike the
-simpler one wins. Let $T(m)$ be the tree of blocks of $m$ and $D(m)$ the set of its
-_distinct_ subtrees: two blocks are the same if they have the same type, parameters and
-children (the same `repr`), so that a block that recurs is one element of $D(m)$. Let
-$F$ be the free types `Tally`, `Weakest` and `Union`, and $C(m) subset D(m)$ the distinct
-Conditionals. The depth $delta(c)$ of a Conditional $c$ is the number of Conditionals
-that enclose it in $T(m)$, in a branch or in a condition, found where the tree is first
-entered. Let $alpha(m)$ be the number of `among=` set in $T(m)$, each occurrence: a subtree
-that recurs counts its `among=` as often as it recurs. Then
-$ "complexity"(m) = underbrace(|{b in D(m) : "type"(b) in.not F}|, "blocks paid for") + 2 sum_(c in C(m)) delta(c) + alpha(m). $ <eq-complexity>
-The cost in $J$ is $0.0001$ times this.
+The complexity is how long it takes to describe a method, so that of two methods that err
+alike the simpler one wins. Kolmogorov called the complexity of a thing the length of the
+shortest program that makes it. That length cannot be computed and depends on the language;
+`complexity.py` measures the length of one description, in the language of the blocks of
+`yeelab.build`, in _operations_:
+$ "complexity"(m) = 1/11 (6 dot "words"(m) + sum_(b in B(m)) "operations"(b)), $ <eq-complexity>
+where $B(m)$ is the set of the kinds of block that $m$ uses, each once, and a _word_, a block
+written in the method, counts as 6 operations. The 11 keeps the methods the search finds
+where they were before 2026-12-28, when every block counted the same. The cost in $J$ is
+$0.0001$ times the complexity.
 
-- *Distinct blocks.* A method in a condition and in a branch, or the score ballot that four
-  blocks read, is paid for once, as `methods.py` writes it once by name.
-- *Free types.* Every ballot needs a `Tally` to give a winner, every pairwise comparison a
-  `Weakest` or an `Unbeaten`, and a `Union` (`A | B`) only lists two finalists, so none is
-  paid for: only what is inside them. A union costs the blocks of $A$ and $B$ and nothing
-  for the `|`.
-- *Nesting.* A Conditional pays 2 more for each Conditional around it. A chain
-  $"Conditional"(c_1, A, "Conditional"(c_2, B, "Conditional"(c_3, C, D)))$ has depths
-  $0, 1, 2$ and pays $2(0 + 1 + 2) = 6$ beyond its blocks; a balanced one, a root with a
-  Conditional in each branch, has depths $0, 1, 1$ and pays $2(0 + 1 + 1) = 4$. One
-  Conditional of a combined condition, $"Conditional"((x == y) | (y != z), A, B)$, has
-  depth 0 and pays nothing beyond its blocks: a `CombinedCondition` and two
-  `WinnerComparison`s are blocks, but no Conditional is nested.
-- Parameters (`n=2`, `how="mean"`, a threshold, a tie weight) are free.
+*What is inside the blocks.* `definitions.py` writes every block the shortest plain way, all
+in one style, and counts the calls, comparisons, sums, lookups, loops and choices of it, not
+the names and numbers. The tests check that these definitions elect whom the blocks do. A
+method pays for a definition once, however often it uses the block:
 
-- *`among=`.* It is a field of `Highest`, `Eliminate` and `Unbeaten` like any other, so its
-  value is a subtree counted by the same rule: `Highest(Tally(Plurality()), n=2)` costs two
-  blocks (`Highest` and `Plurality`, the `Tally` being free), and `among=A | B` the blocks
-  of $A$ and $B$ together, those they share counted once. Every `among=` costs 1 more, and
-  this each time it occurs, not once: with distinct blocks alone a subtree copied into
-  another `among=` was nearly free, and the genetic programming grew chains of `among=`
-  that repeat the same finalists (5 to 7 of them in a third of its best methods). A runoff
-  (STAR, the two-round system) pays 1 for its finalists.
+#figure(table(columns: 6, align: (left, right, left, right, left, right),
+  ..data.operations.map(((name, n)) => (raw(name), [#n])).flatten()),
+  caption: [The operations inside the blocks (`definitions.OPERATIONS`).])
+
+So DAC, one block, is not simpler than FPTP, whose three are short: what is hidden in a block
+is paid for too.
+
+*What is written.* The words of a method are
+
+- *one for every distinct block*: two blocks are the same if they have the same type,
+  parameters and children (the same `repr`). A method in a condition and in a branch, or the
+  score ballot that four blocks read, is written once, as `methods.py` writes it once by name.
+  `Tally`, `Weakest` and `Union` are free: without them no ballot or comparison gives a
+  winner. Parameters (`n=2`, `how="mean"`, a threshold) are free too;
+- *one for each change of a repeated part*: a part that is another one of the method with
+  something in it changed (a number, a method) costs one word for every thing that changes,
+  however often it occurs in the part, and what is written anew. A chain of the same step for
+  `Coarse` of 2, 3 and 6 groups is one step and what changes in it, not three steps; a
+  chain of three different steps is paid for in full;
+- *two for a Conditional around another*: a chain of three, each in the else-branch of the
+  one before, has Conditionals 0, 1 and 2 deep and pays $2(0 + 1 + 2) = 6$. A step that repeats another with a change neither pays it nor counts as one around others: a
+  repeated step is a list, not a nest;
+- *one for every `among=`, each time it occurs*, not once: with distinct blocks alone a part
+  copied into another `among=` was nearly free, and the genetic programming grew chains of
+  `among=` that repeat the same finalists.
 
 *Examples.* STAR, `Unbeaten(ScoreComparisons(Score(6)), among=Highest(Tally(Score(6)), n=2))`,
-has the distinct blocks `Unbeaten`, `ScoreComparisons`, `Score(6)` (read twice, paid once),
-`Highest` and `Tally`; without the free `Tally` that is 4, and its one `among=` makes
-$"complexity" = 5$. `search_6` has 20 distinct blocks: 5 different `Highest`, 5 different
-`Tally`, and one each of `Conditional`, `WinnerComparison`, `Unbeaten`, `ScoreComparisons`,
-`Union`, `Eliminate`, `BordaCount`, `Plurality`, `Score(6)` and `D21`. Without the 5
-`Tally` and the `Union` it is $20 - 6 = 14$; its only Conditional is the root, $delta = 0$,
-and it sets 3 `among=`, so $"complexity" = 17$ and the cost $0.0017$. `search_5` has a
-Conditional in the else-branch of its root, $delta = 1$, which adds $2$ beyond its blocks,
-and 2 `among=`, giving 22.
+writes `Unbeaten`, `ScoreComparisons`, `Score(6)` (read twice, written once) and `Highest`, and
+its `among=` makes #data.complexity.star.words words; inside its blocks are
+#data.complexity.star.operations operations, so its complexity is
+$(6 dot #data.complexity.star.words + #data.complexity.star.operations) \/ 11 = #num(data.complexity.star.complexity, digits: 1)$.
+The steps of @tab-complexity are "where the score of `Coarse` of so many groups and the
+comparisons of the scores elect the same, it wins, else the next step", with 6, 3 and 2
+groups: each step after the first adds only about
+#calc.round(data.complexity.at("3 steps").complexity - data.complexity.at("2 steps").complexity, digits: 1).
 
-#figure(table(columns: 4, align: (left, right, right, right),
-  [method], [blocks], [distinct blocks], [complexity],
-  ..for (name, c) in data.complexity { (raw(name), [#c.blocks], [#c.distinct], [#c.complexity]) }),
-  caption: [Blocks, distinct blocks and complexity of some methods of `methods.py`: the chains
-    `adhoc` and `con_fptp` pay for their nesting.])
+#figure(table(columns: 6, align: (left, right, right, right, right, right),
+  [method], [blocks], [distinct], [words], [operations], [complexity],
+  ..for (name, c) in data.complexity {
+    (if "step" in name { name } else { raw(name) }, [#c.blocks], [#c.distinct], [#c.words], [#c.operations],
+     [#num(c.complexity, digits: 1)]) }),
+  caption: [Blocks, distinct blocks, the words and operations of the description and the
+    complexity of some methods of `methods.py` and of chains of one repeated step. `adhoc` is
+    a chain of 110 words in full that repeats its steps.]) <tab-complexity>
 
 = The configurations <ch-sets>
 
@@ -359,8 +367,9 @@ agreements $X == Y$ of FPTP, the two-round system and D20 with any other method.
 The matrix products sum over the points, which the trimmed mean, the complexity and the
 answered burial do not: the products leave out the 5 % easiest and hardest configurations for
 all methods alike (by the median error of the library, as a method's best and worst
-configurations are mostly those), pay for every block of each part and share the answered
-burial out between the branches. The best of them, by the products, are then scored exactly,
+configurations are mostly those), pay for a block that several parts have once but not less
+for a part that repeats another with a change, and share the answered burial out between the
+branches. The best of them, by the products, are then scored exactly,
 ten times as many as are kept. They are ranked five ways: by $J$, without the cost of the
 complexity ("raw", to see whether a Conditional helps at all), the methods of the library
 alone, and two levels by $J$ and raw.
@@ -464,8 +473,9 @@ A run of the search of Conditionals writes `library.json`, `train.json`,
 `evals.jsonl`, `validation.jsonl`, `generations.jsonl`, `hall.json` and the report.
 `night.sh` keeps the computer from sleeping while it runs, but not with the lid closed in
 KDE. Each GP worker holds about 1.2 GB of voters and remembered subtrees. A run is
-not continued where its methods were scored in other scenarios, as those of before
-2026-12-28 were: its $J$ does not compare with that of the methods it would add.
+not continued where its methods were scored in other scenarios or with another complexity,
+as those of before 2026-12-28 were: its $J$ does not compare with that of the methods it
+would add.
 
 = The methods found <ch-results>
 
@@ -476,7 +486,7 @@ not continued where its methods were scored in other scenarios, as those of befo
   [better / worse than STR], [com\-plexity],
   ..for (name, s) in shown {
     (raw(name), [#num(s.J)], [#num(s.raw)], [#num(s.sincere)], [#num(s.both_first)], [#num(s.both_score)],
-     [#num(s.answered)], [#pct(s.better) / #pct(s.worse)], [#s.size])
+     [#num(s.answered)], [#pct(s.better) / #pct(s.worse)], [#num(s.size, digits: 1)])
   }),
   caption: [The methods of the web UI's rows on the test set (230 configurations, grid 32): the
     errors in the scenarios (@sec-burial) are the means over the configurations $J$ keeps.])

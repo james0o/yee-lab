@@ -11,6 +11,7 @@ import typer
 
 from yeesearch import gp
 from yeesearch.cli import _time
+from yeesearch.evaluate import SCENARIOS
 from yeesearch.pool import Archive, append_jsonl, read_jsonl
 
 
@@ -36,10 +37,12 @@ def test_one_run_at_a_time_in_a_directory(tmp_path):
 
 
 def test_a_run_scored_by_another_J_is_not_continued(tmp_path):
-    entry = {"method": "Highest(Tally(Plurality()))", "J": 0.001, "errors": {"sincere": [0.1], "poll": [0.1]}}
-    (tmp_path / "evals.jsonl").write_text(json.dumps(entry) + "\n")
-    with pytest.raises(SystemExit, match="another J"):
-        gp.run(tmp_path, hours=1)
+    entry = {"method": "Highest(Tally(Plurality()))", "J": 0.001, "size": 2}
+    for errors, reason in (dict.fromkeys(("sincere", "poll"), [0.1]), "other scenarios"), (  # and blocks counted:
+            dict.fromkeys(SCENARIOS, [0.1]), "another complexity"):
+        (tmp_path / "evals.jsonl").write_text(json.dumps(entry | {"errors": errors}) + "\n")
+        with pytest.raises(SystemExit, match=f"another J, of {reason}"):
+            gp.run(tmp_path, hours=1)
 
 
 def test_a_run_past_its_end_does_nothing(tmp_path):

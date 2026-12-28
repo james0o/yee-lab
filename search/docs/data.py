@@ -11,22 +11,36 @@ from pathlib import Path
 
 import numpy as np
 
-from yeelab.build.methods import FOUND, METHODS
+from yeelab.build import Coarse, Conditional, Highest, Score, ScoreComparisons, Tally, Unbeaten
+from yeelab.build.methods import FOUND, METHODS, score_ballot
 
 from yeesearch.conditional import Space, leaves
+from yeesearch.complexity import complexity, description
 from yeesearch.configs import SETS, empty_strip, inside
+from yeesearch.definitions import OPERATIONS
 from yeesearch.evaluate import NODE_COST, SCENARIOS, trimmed, weighed
-from yeesearch.grammar import complexity, distinct_size, size
+from yeesearch.grammar import distinct_size, size
 from yeesearch.primitives import MapStore
 
 SHOWN = ("star", "minimax_score", "star_two_round", "mj", "two_round", "irv", "fptp", *FOUND)
-EXAMPLES = ("fptp", "star", "star_two_round", "search_1", "search_5", "search_6", "adhoc", "con_fptp")
+EXAMPLES = ("fptp", "dac", "score", "star", "schulze", "search_1", "search_7", "search_5", "adhoc")
 
 
 def kind(name: str) -> str:
     if name.startswith(("random", "ood-")):
         return "ood" if name.startswith("ood-") else "random"
     return "hand"
+
+
+def examples() -> dict:
+    """The methods of the table of complexities, and chains of one step: where the score of Coarse of so many
+    groups and the comparisons of the scores agree their winner, else the next step, at last the score."""
+    compared, chains, chain = Unbeaten(ScoreComparisons(score_ballot)), {}, METHODS["score"]
+    for steps, levels in enumerate((6, 3, 2), 1):
+        winner = Highest(Tally(Coarse(Score(6, power=1.5, fixed=True), levels=levels)))
+        chain = Conditional(winner == compared, winner, chain)
+        chains[f"{steps} step{'s' * (steps > 1)}"] = chain
+    return {name: METHODS[name] for name in EXAMPLES} | chains
 
 
 def configurations() -> dict:
@@ -71,8 +85,10 @@ if __name__ == "__main__":
     maps = Path(sys.argv[1])
     data = {"sets": configurations(), "dropped": dropped(),
             "strip": {f"{d:g}": round(empty_strip(d), 3) for d in (0.05, 0.1, 0.12, 0.15, 0.2, 0.25, 0.3, 0.4)},
-            "complexity": {name: {"blocks": size(METHODS[name]), "distinct": distinct_size(METHODS[name]),
-                                  "complexity": complexity(METHODS[name])} for name in EXAMPLES},
+            "complexity": {name: {"blocks": size(method), "distinct": distinct_size(method),
+                                  **dict(zip(("words", "operations"), description(method))),
+                                  "complexity": complexity(method)} for name, method in examples().items()},
+            "operations": sorted(OPERATIONS.items(), key=lambda item: (item[1], item[0])),
             "methods": {name: repr(METHODS[name]) for name in SHOWN},
             "scores": scores(maps)}
     Path(__file__).with_name("data.json").write_text(json.dumps(data, indent=1))

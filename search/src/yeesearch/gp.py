@@ -29,6 +29,7 @@ from yeelab.build import BordaCount, Conditional, Highest, Margins, Pairwise, Ta
 from yeelab.build.methods import METHODS
 
 from yeesearch import grammar
+from yeesearch.complexity import complexity
 from yeesearch.evaluate import SCENARIOS
 from yeesearch.grammar import RULES, Invalid, Node, build_method, from_block, positions, random_tree, replaced
 from yeesearch.pool import Archive, Workers, append_jsonl, parse, read_jsonl, synced
@@ -144,7 +145,8 @@ def run(out: Path, hours: float, population: int = 1000, workers: int = 4, seed:
     or after a power cut (resume.sh), starts from the best methods it has scored and does
     not score any of them again: what it has written is on the disk after every
     generation. One run at a time works in a directory (lock), and none goes on with the
-    methods of a run whose J was of other scenarios: the two do not compare. `seed_from`:
+    methods of a run whose J was another, of other scenarios or another complexity: the two
+    do not compare. `seed_from`:
     see seeds()."""
     out.mkdir(parents=True, exist_ok=True)
     seconds = (until - datetime.now()).total_seconds() if until is not None else 3600 * hours
@@ -163,6 +165,9 @@ def run(out: Path, hours: float, population: int = 1000, workers: int = 4, seed:
     if any("errors" in entry and set(entry["errors"]) != set(SCENARIOS) for entry in archive.results.values()):
         raise SystemExit(f"the methods in {out} were scored by another J, of other scenarios than "
                          f"{', '.join(SCENARIOS)}: start a new run in another directory")
+    if any(abs(entry["size"] - complexity(parse(entry["method"]))) > 0.01 for entry in _hall(archive)):
+        raise SystemExit(f"the methods in {out} were scored by another J, of another complexity: "
+                         "start a new run in another directory")
     workers_ = Workers(workers, timeout, prepared=(("train", TRAIN_SIZE), ("validation", VALIDATION_SIZE)))
     progress = append_jsonl(out / "generations.jsonl")
     stopped = False

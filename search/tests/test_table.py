@@ -24,8 +24,8 @@ def test_table_is_python_best_first(tmp_path):
     text = out.read_text()
     ast.parse(text)
     rows = [line for line in text.splitlines() if line.startswith("(")]
-    assert row(rows[0]) == (["0.050000", "0.050000", "0.060000", "0.040000", "2"], "borda")
-    assert row(rows[1]) == (["0.100000", "0.100000", "0.100000", "None", "2"], "fptp")
+    assert row(rows[0]) == (["0.050000", "0.050000", "0.060000", "0.040000", "2.00"], "borda")
+    assert row(rows[1]) == (["0.100000", "0.100000", "0.100000", "None", "2.00"], "fptp")
     assert rows[2].startswith("(     inf")
     old = row("(0.012780, 0.009001, 0.013373,   5, Unbeaten(cmp6, among=Highest(Tally(score6), n=2)))")
     assert len(COLUMNS[len(old[0])]) == 4 and old[1] == "Unbeaten(cmp6, among=Highest(Tally(score6), n=2))"

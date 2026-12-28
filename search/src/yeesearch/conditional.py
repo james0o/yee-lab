@@ -8,16 +8,20 @@ STATES of the voters: the weight of its scenario over the number of configuratio
 the weight of the point over the error of a random winner, times the loss of the winner,
 evaluate.Scorer),
 
-    J(Conditional(c, A, B)) = NODE_COST (1 + |c|) + f_c(A) + g_c(B)
-    f_c(A) = sum_p c_p l_A[p] + NODE_COST |A|,  g_c(B) = sum_p (1 - c_p) l_B[p] + NODE_COST |B|
+    J(Conditional(c, A, B)) = NODE_COST (BLOCK + |c|) + f_c(A) + g_c(B)
+    f_c(A) = sum_p c_p l_A[p] + NODE_COST |A - c|,  g_c(B) = sum_p (1 - c_p) l_B[p] + NODE_COST |B - c|
 
-where |X| is the number of blocks. The best two primitives of a condition are the best A
-of f_c and the best B of g_c, and the sums c . l_A of all conditions with all primitives
-are a matrix product: every condition with every pair at once. That is exact but for the
-answered burial: whether burial pays depends on whom the whole Conditional elects with it
-and without it, not on A and B alone. The products share it out between the states
-(Search.losses), and the best of them are scored exactly (Space.score). The conditions, each
-true or false at every point in every state:
+where |X| is the complexity of X and |X - c| that of what c does not have too: a method
+pays for a block, and for what is inside it, once (complexity.pieces). The best two
+primitives of a condition are the best A of f_c and the best B of g_c, and the sums
+c . l_A of all conditions with all primitives are a matrix product: every condition with
+every pair at once. What A and B share is taken off for the BEST of each (Search.run), and
+what a part that repeats another with a change saves for the best of all (candidates).
+
+That is exact but for the answered burial: whether burial pays depends on whom the whole
+Conditional elects with it and without it, not on A and B alone. The products share it out
+between the states (Search.losses), and the best of them are scored exactly (Space.score).
+The conditions, each true or false at every point in every state:
 
     elects  X elects someone (not a cycle), X a primitive
     above   Top or Lead of a Tally of the mean > t, at every threshold of the grammar
@@ -58,17 +62,19 @@ from rich.table import Table
 from yeelab.build import Conditional, ScoreComparisons, Unbeaten
 from yeelab.build.blocks import CombinedCondition, Threshold, WinnerComparison
 
+from yeesearch.complexity import NEST, UNIT, WORD, complexity, pieces
 from yeesearch.evaluate import (NODE_COST, PIXEL_MEDIAN, SCENARIOS, WEIGHTS, Scorer, elected, objective, trimmed,
                                 weighed)
 from yeesearch import grammar
-from yeesearch.grammar import (COARSE_BALLOTS, COARSE_LEVELS, NEST, THRESHOLDS, TIE_WEIGHTS, anchored_library, coarse_leaves,
-                               coarse_probes, complexity, from_block, plain_leaves, size)
+from yeesearch.grammar import (COARSE_BALLOTS, COARSE_LEVELS, THRESHOLDS, TIE_WEIGHTS, anchored_library, coarse_leaves,
+                               coarse_probes, from_block, plain_leaves)
 from yeesearch.pool import parse
 from yeesearch.primitives import MEASURES, MapStore, enumerated, found, known, side
 
 console = Console(width=150)
 TRAIN_SET, TRAIN_SIZE = "wide", 16
 VALIDATION_SET, VALIDATION_SIZE = "validation", 24
+BLOCK = (WORD + 1) / UNIT  # the complexity of a Conditional, a comparison or an &: written, and one operation inside
 COSTS = {"J": NODE_COST, "raw": 0.0}  # the rankings of Conditionals: by J, and without the cost of the size
 RANKINGS = COSTS | {"alone": NODE_COST, "nested": NODE_COST, "nested_raw": 0.0}  # and the primitives alone, Nested
 # methods whose agreements with others go into Nested's conditions: burial moves neither fptp's first choices nor
@@ -79,6 +85,7 @@ BATCH = 1024  # conditions in one matrix product
 BEST = 6  # of f and of g of a condition, whose pairs are tried
 KEEP = 4  # pairs of a condition kept
 POOL = 50_000  # the best Conditionals kept over all conditions, of each ranking
+REFINED = 5000  # of them ordered by their very complexity, before the best are scored
 BASELINES = ("star", "minimax_score", "star_two_round", "mj", "search_1", "search_2", "search_3", "search_4",
              "search_5", "search_6", "search_7", "search_8", "d20")
 EXTRA = ()  # methods of yeelab.build.methods outside the grammar taken as primitives (D20 is in it since 2026-10-28)
@@ -193,8 +200,49 @@ class Space:
         return self.losses(self.winners(maps)).sum(axis=(-2, -1))
 
     @cached_property
+    def blocks(self) -> list:
+        """The blocks a condition can read: of the items, then MEASURES, then the probes."""
+        return [block(item) for item in self.items] + list(MEASURES) + [parse(probe) for probe in self.probes]
+
+    @cached_property
     def sizes(self) -> np.ndarray:
-        return np.array([complexity(block(item)) for item in self.items])
+        """The complexity of every item."""
+        return np.array([complexity(item) for item in self.blocks[:len(self.items)]])
+
+    @cached_property
+    def pieces(self) -> tuple[np.ndarray, np.ndarray]:
+        """(which pieces (complexity.pieces) each of `blocks` has, and a last row of none,
+        (R + 1, E) bool, what each piece costs (E,)); pieces that only occur together are one."""
+        rows = [pieces(each) for each in self.blocks] + [{}]
+        cost = {name: value for row in rows for name, value in row.items() if value}
+        has = np.array([[name in row for name in cost] for row in rows])
+        has, together = np.unique(has, axis=1, return_inverse=True)
+        return has, np.bincount(together.ravel(), weights=list(cost.values())).astype(np.float32)
+
+    @cached_property
+    def rest(self) -> np.ndarray:
+        """What each of `blocks` pays for beside its pieces, and that of none: its among= and
+        nesting, less what its parts that repeat others save."""
+        has, cost = self.pieces
+        return np.append([complexity(each) for each in self.blocks], 0) - has @ cost
+
+    @cached_property
+    def shared(self) -> np.ndarray:
+        """What every two items share, (P, P)."""
+        has, cost = self.pieces
+        items = has[:len(self.items)].astype(np.float32)
+        return (items * cost) @ items.T
+
+    def reads(self, condition) -> list[int]:
+        """The rows of `blocks` of what a condition tree reads."""
+        kind = condition[0]
+        if kind == "holds":
+            return [len(self.items) + len(MEASURES) + self.probe_index[condition[1]]]
+        if kind in ("above", "below"):
+            return [len(self.items) + condition[1]]
+        if kind == "and":
+            return self.reads(condition[1]) + self.reads(condition[2])
+        return [self.index[item] for item in condition[1:]]
 
     def map_of(self, tree) -> np.ndarray:
         """The winners (5, K, G, G) of a method tree."""
@@ -281,29 +329,29 @@ def distinct(store: MapStore, sources: list[str]) -> tuple[list[str], dict[str, 
 
 @dataclass
 class Pool:
-    """The best Conditionals of a ranking: J (float32, before the exact score), the
-    condition (an index of the conditions searched) and the items A and B."""
+    """The best Conditionals of a ranking: J (float32, before the exact score), J without the
+    cost of the size, the condition (an index of the conditions searched) and the items A and B."""
 
     J: np.ndarray
+    raw: np.ndarray
     condition: np.ndarray
     a: np.ndarray
     b: np.ndarray
 
     @classmethod
     def empty(cls):
-        return cls(np.zeros(0, np.float32), np.zeros(0, np.int64), np.zeros(0, np.int64), np.zeros(0, np.int64))
+        return cls(np.zeros(0, np.float32), np.zeros(0, np.float32), *(np.zeros(0, np.int64) for _ in range(3)))
+
+    def taken(self, index) -> "Pool":
+        return Pool(self.J[index], self.raw[index], self.condition[index], self.a[index], self.b[index])
 
     def merged(self, other: "Pool", limit: int = POOL) -> "Pool":
-        joined = Pool(*(np.concatenate([getattr(self, name), getattr(other, name)]) for name in ("J", "condition",
-                                                                                               "a", "b")))
-        if len(joined.J) > limit:
-            keep = np.argpartition(joined.J, limit)[:limit]
-            joined = Pool(joined.J[keep], joined.condition[keep], joined.a[keep], joined.b[keep])
-        return joined
+        joined = Pool(*(np.concatenate([getattr(self, name), getattr(other, name)])
+                        for name in ("J", "raw", "condition", "a", "b")))
+        return joined.taken(np.argpartition(joined.J, limit)[:limit]) if len(joined.J) > limit else joined
 
     def sorted(self) -> "Pool":
-        order = np.argsort(self.J, kind="stable")
-        return Pool(self.J[order], self.condition[order], self.a[order], self.b[order])
+        return self.taken(np.argsort(self.J, kind="stable"))
 
 
 class Search:
@@ -387,30 +435,37 @@ class Search:
         time; and the best J of every condition."""
         count = len(self.space.items)
         top = min(BEST, count)
+        has, piece_cost = self.space.pieces
+        items = has[:count].astype(np.float32)
         pools = {name: Pool.empty() for name in COSTS}
         best = np.full(len(conditions), np.inf)
         start = time.perf_counter()
         for first in range(0, len(conditions), BATCH):
             index = np.arange(first, min(first + BATCH, len(conditions)))
             M = conditions.masks(index).astype(np.float32) @ self.L.T  # each item's loss on the true points
+            new = ~conditions.has(index) * piece_cost  # what each piece costs where the condition has it not
+            sizes = (self.space.rest[:count] + new @ items.T).astype(np.float32)  # of each item, without the shared
             for name, cost in COSTS.items():
-                item_cost = (cost * self.space.sizes).astype(np.float32)
-                f = M + item_cost
-                g = (self.total - M) + item_cost
+                f = M + cost * sizes
+                g = self.total - M + cost * sizes
                 fa = np.argpartition(f, top - 1, axis=1)[:, :top]
                 gb = np.argpartition(g, top - 1, axis=1)[:, :top]
                 J = np.take_along_axis(f, fa, axis=1)[:, :, None] + np.take_along_axis(g, gb, axis=1)[:, None, :]
+                if cost:  # what A and B share and the condition has not is paid for once
+                    J -= cost * ((items[fa] * new[:, None, :]) @ items[gb].transpose(0, 2, 1))
                 J[fa[:, :, None] == gb[:, None, :]] = np.inf
-                J = J.reshape(len(index), -1) + (self.constant + cost * (1 + conditions.sizes[index]))[:, None]
+                J = J.reshape(len(index), -1) + (self.constant + cost * (BLOCK + conditions.sizes[index]))[:, None]
                 keep = np.argsort(J, axis=1)[:, :KEEP]
                 values = np.take_along_axis(J, keep, axis=1)
                 if name == "J":
                     best[index] = values[:, 0]
                 a = np.take_along_axis(fa, keep // top, axis=1)
                 b = np.take_along_axis(gb, keep % top, axis=1)
+                raw = (self.constant + np.take_along_axis(M, a, axis=1) + self.total[b]
+                       - np.take_along_axis(M, b, axis=1))
                 finite = np.isfinite(values)
                 rows = np.broadcast_to(index[:, None], values.shape)
-                pools[name] = pools[name].merged(Pool(values[finite], rows[finite], a[finite], b[finite]))
+                pools[name] = pools[name].merged(Pool(values[finite], raw[finite], rows[finite], a[finite], b[finite]))
             if log is not None and ((first // BATCH) % 100 == 0 or first + BATCH >= len(conditions)):
                 done = index[-1] + 1
                 elapsed = time.perf_counter() - start
@@ -421,12 +476,25 @@ class Search:
 # ---------------------------------------------------------------- conditions
 
 
-class Conditions:
-    """A list of condition trees with their sizes (blocks) and masks on the active points
-    of a Search, by index."""
+def joins(condition) -> int:
+    """The blocks of a condition tree beside those it reads."""
+    kind = condition[0]
+    return 0 if kind in ("elects", "holds") else 1 + sum(joins(part) for part in condition[1:]) if kind == "and" else 1
 
-    def __init__(self, search: Search, trees: list, sizes):
-        self.search, self.trees, self.sizes = search, list(trees), np.asarray(sizes, dtype=np.int64)
+
+class Conditions:
+    """A list of condition trees with the rows of Space.blocks they read (N, 4), padded with that of
+    none, their sizes (complexities) and masks on the active points of a Search, by index."""
+
+    def __init__(self, search: Search, trees: list, rows=None, sizes=None):
+        self.search, self.trees, self.rows, self.sizes = search, list(trees), rows, sizes
+        if rows is None:
+            space = search.space
+            self.rows = np.array([(space.reads(tree) + 4 * [-1])[:4] for tree in self.trees], np.int32).reshape(-1, 4)
+            self.sizes = BLOCK * np.array([joins(tree) for tree in self.trees]) + space.rest[self.rows].sum(axis=1)
+            for first in range(0, len(self), 4 * BATCH):
+                part = np.arange(first, min(first + 4 * BATCH, len(self)))
+                self.sizes[part] += self.has(part) @ space.pieces[1]
 
     def __len__(self):
         return len(self.trees)
@@ -437,13 +505,17 @@ class Conditions:
     def masks(self, index) -> np.ndarray:
         return np.array([self.search.mask(self.trees[k]) for k in index]).reshape(len(index), -1)
 
+    def has(self, index) -> np.ndarray:
+        """Which pieces (Space.pieces) the conditions have, (B, E) bool."""
+        return self.search.space.pieces[0][self.rows[index]].any(axis=1)
+
     def unique(self) -> "Conditions":
-        """Of the conditions alike on the active points only the smallest, and none true
+        """Of the conditions alike on the active points only the simplest, and none true
         or false everywhere there (its Conditional is one of its branches, larger)."""
         return self.subset(_unique(self, self.sizes))
 
     def subset(self, kept) -> "Conditions":
-        return Conditions(self.search, [self.trees[k] for k in kept], self.sizes[kept])
+        return Conditions(self.search, [self.trees[k] for k in kept], self.rows[kept], self.sizes[kept])
 
     def tree(self, condition: int, a: int, b: int):
         """The Conditional of a condition and two items."""
@@ -452,22 +524,23 @@ class Conditions:
 
 
 class SamePairs(Conditions):
-    """The conditions X == Y of every two items, of at most `max_size` blocks (with the
-    block of the comparison; None: any), built a batch at a time: there are millions."""
+    """The conditions X == Y of every two items, of a complexity of at most `max_size` (None:
+    any), built a batch at a time: there are millions."""
 
-    def __init__(self, search: Search, max_size: int | None = None, pairs: np.ndarray | None = None):
-        sizes = search.space.sizes
+    def __init__(self, search: Search, max_size: float | None = None, pairs: np.ndarray | None = None):
+        sizes, shared = search.space.sizes, search.space.shared
         if pairs is None:
             order = np.argsort(sizes, kind="stable")
             parts = []
             for i, x in enumerate(order):
                 ys = order[i + 1:]
                 if max_size is not None:
-                    ys = ys[sizes[ys] <= max_size - 1 - sizes[x]]
+                    ys = ys[BLOCK + sizes[x] + sizes[ys] - shared[x, ys] <= max_size]
                 parts.append(np.column_stack([np.full(len(ys), x), ys]))
             pairs = np.concatenate(parts).astype(np.int32) if parts else np.zeros((0, 2), np.int32)
         self.search, self.max_size, self.pairs = search, max_size, pairs
-        self.sizes = 1 + sizes[pairs[:, 0]] + sizes[pairs[:, 1]]
+        self.rows, (x, y) = pairs, pairs.T
+        self.sizes = BLOCK + sizes[x] + sizes[y] - shared[x, y]
 
     def __len__(self):
         return len(self.pairs)
@@ -505,20 +578,6 @@ def _unique(conditions: Conditions, sizes: np.ndarray) -> list[int]:
     return sorted(kept)
 
 
-def condition_size(condition, sizes: dict) -> int:
-    """Blocks of a condition tree, `sizes` those of the methods it reads."""
-    kind = condition[0]
-    if kind == "elects":
-        return sizes[condition[1]]
-    if kind == "holds":
-        return complexity(parse(condition[1]))
-    if kind in ("above", "below"):
-        return 1 + complexity(MEASURES[condition[1]])
-    if kind in ("same", "differ"):
-        return 1 + sizes[condition[1]] + sizes[condition[2]]
-    return 1 + condition_size(condition[1], sizes) + condition_size(condition[2], sizes)
-
-
 def simple(search: Search) -> Conditions:
     """The conditions `elects` of every item, `above` of every measure the grammar has
     and threshold, and `holds` of every probe of the space."""
@@ -526,28 +585,28 @@ def simple(search: Search) -> Conditions:
     measures = [m for m, measure in enumerate(MEASURES) if from_block(measure, "measure") is not None]
     trees = [("elects", item) for item in items] + [("above", m, t) for m in measures for t in THRESHOLDS]
     trees += [("holds", probe) for probe in search.space.probes]
-    sizes = dict(zip(items, search.space.sizes))
-    return Conditions(search, trees, [condition_size(tree, sizes) for tree in trees])
+    return Conditions(search, trees)
 
 
 def combined(search: Search, best: list) -> Conditions:
     """c1 & c2 of every two of the conditions `best` (above and same), each maybe
     negated: with A and B swapped, every & and | of them."""
-    sizes = dict(zip(search.space.items, search.space.sizes))
     trees = []
     for i, first in enumerate(best):
         for second in best[i + 1:]:
             for one in signs(first):
                 for other in signs(second):
                     trees.append(("and", one, other))
-    return Conditions(search, trees, [condition_size(tree, sizes) for tree in trees])
+    return Conditions(search, trees)
+
 
 class Nested:
     """Conditional(c1, A1, Conditional(c2, A2, B)) of every two conditions c1 != c2 of a
     Conditions and the best items A1, A2 != B for them. J is the sum of c1 . l_A1, (not c1
     and c2) . l_A2 and (not c1 and not c2) . l_B with the costs, each of one item, so one
     matrix product a pair of conditions gives the best of all three: the last is not c1 .
-    l_B, of the condition alone, less the second."""
+    l_B, of the condition alone, less the second. They are chosen by what they cost beside the
+    conditions, and then charged together."""
 
     def __init__(self, conditions: Conditions):
         self.conditions, self.search = conditions, conditions.search
@@ -568,13 +627,15 @@ class Nested:
     def run(self, log=None) -> dict[str, Pool]:
         """The best of each pair of conditions, of each ranking of COSTS, BATCH pairs at a time."""
         search = self.search
-        L, sizes, count = search.L, search.space.sizes, len(search.space.items)
-        masks = self.conditions.masks(np.arange(len(self.conditions)))
+        L, count, each = search.L, len(search.space.items), np.arange(len(self.conditions))
+        masks, has = self.conditions.masks(each), self.conditions.has(each)
         true = masks.astype(np.float32) @ L.T  # (C, P): c . l of every item
         false = search.total[None, :] - true
-        costs = {name: (cost * sizes).astype(np.float32) for name, cost in COSTS.items()}
-        first_best = {name: (true + costs[name]).min(axis=1) for name in COSTS}
-        first_item = {name: (true + costs[name]).argmin(axis=1) for name in COSTS}
+        every, piece_cost = search.space.pieces
+        items, rest_cost = every[:count].astype(np.float32), search.space.rest[:count].astype(np.float32)
+        own = self.conditions.sizes - has @ piece_cost  # of each condition, what it pays for beside its pieces
+        first_item = {name: (true + cost * (rest_cost + (~has * piece_cost) @ items.T)).argmin(axis=1)
+                      for name, cost in COSTS.items()}
         pools = {name: Pool.empty() for name in COSTS}
         start, best = time.perf_counter(), np.inf
         for begin in range(0, len(self), BATCH):
@@ -582,20 +643,24 @@ class Nested:
             i, j = self.pairs[index].T
             second = (~masks[i] & masks[j]).astype(np.float32) @ L.T  # (not c1 and c2) . l
             rest = false[i] - second  # (not c1 and not c2) . l
+            both = has[i] | has[j]
+            sizes = rest_cost + (~both * piece_cost) @ items.T  # of each item, without what the conditions have
             for name, cost in COSTS.items():
-                f2, f3 = second + costs[name], rest + costs[name]
+                f2, f3 = second + cost * sizes, rest + cost * sizes
                 o2, o3 = np.argpartition(f2, 1, axis=1)[:, :2], np.argpartition(f3, 1, axis=1)[:, :2]
                 v2, v3 = np.take_along_axis(f2, o2, axis=1), np.take_along_axis(f3, o3, axis=1)
                 alike = o2[:, 0] == o3[:, 0]  # A2 == B: one of them the second best
                 other2, other3 = v2[:, 1] + v3[:, 0], v2[:, 0] + v3[:, 1]
                 a2 = np.where(alike & (other2 < other3), o2[:, 1], o2[:, 0])
                 b = np.where(alike & (other2 >= other3), o3[:, 1], o3[:, 0])
-                tail = np.where(alike, np.minimum(other2, other3), v2[:, 0] + v3[:, 0])
-                J = (search.constant + cost * (2 + NEST + self.conditions.sizes[i] + self.conditions.sizes[j])
-                     + first_best[name][i] + tail)
+                a1, row = first_item[name][i], np.arange(len(index))
+                raw = search.constant + true[i, a1] + second[row, a2] + rest[row, b]
+                shared = (both | every[a1] | every[a2] | every[b]) @ piece_cost
+                size = own[i] + own[j] + rest_cost[a1] + rest_cost[a2] + rest_cost[b] + shared
+                J = raw + cost * (2 * BLOCK + NEST * WORD / UNIT + size)
                 if name == "J":
                     best = min(best, float(J.min()))
-                pools[name] = pools[name].merged(Pool(J.astype(np.float32), index, first_item[name][i],
+                pools[name] = pools[name].merged(Pool(J.astype(np.float32), raw.astype(np.float32), index, a1,
                                                       a2 * count + b))
             if log is not None and ((begin // BATCH) % 300 == 0 or begin + BATCH >= len(self)):
                 done, elapsed = index[-1] + 1, time.perf_counter() - start
@@ -618,8 +683,7 @@ def nested_conditions(search: Search, stages: dict, alias: dict) -> Conditions:
         mine = np.flatnonzero((same.pairs == k).any(axis=1))
         trees += [same[int(m)] for m in mine[np.argsort(best[mine], kind="stable")[:NESTED_EACH]]]
     trees = list(dict.fromkeys(trees))
-    sizes = dict(zip(search.space.items, search.space.sizes))
-    return Conditions(search, trees, [condition_size(tree, sizes) for tree in trees]).unique()
+    return Conditions(search, trees).unique()
 
 
 # ---------------------------------------------------------------- the run
@@ -637,12 +701,19 @@ def _json(value):
 
 def candidates(space: Space, conditions: Conditions, pool: Pool, count: int, cost: float) -> list[dict]:
     """The `count` best Conditionals of a pool, scored exactly, of those alike on every
-    point of every scenario only the best, by J with the cost `cost` of a block. The pool's
-    J is not exact for the answered burial (Search) and pays for every block, the exact one
-    for every distinct block once, so ten times `count` are scored."""
-    out, seen = [], set()
-    for k in range(len(pool.J)):
-        tree = conditions.tree(int(pool.condition[k]), int(pool.a[k]), int(pool.b[k]))
+    point of every scenario only the best, by J with the cost `cost` of a unit of complexity.
+    The pool's J does not take off what a part that repeats another with a change saves: the
+    first REFINED are ordered by their very complexity. Nor is it exact for the answered burial
+    (Search), so ten times `count` are scored."""
+    def tree_of(k: int):
+        return conditions.tree(int(pool.condition[k]), int(pool.a[k]), int(pool.b[k]))
+
+    out, seen, order = [], set(), np.arange(len(pool.J))
+    if cost:
+        sizes = np.array([complexity(block(tree_of(k))) for k in order[:REFINED]])
+        order[:REFINED] = np.argsort(pool.raw[:REFINED] + cost * sizes, kind="stable")
+    for k in order:
+        tree = tree_of(k)
         key = space.behaviour(tree)
         if key in seen:
             continue
@@ -658,7 +729,7 @@ def candidates(space: Space, conditions: Conditions, pool: Pool, count: int, cos
     return out[:count]
 
 
-def run(out: Path, runs: Path = Path("runs"), max_size: int = 8, same_size: int | None = None, combine: int = 1000,
+def run(out: Path, runs: Path = Path("runs"), max_size: int = 8, same_size: float | None = None, combine: int = 1000,
         deeper: int = 300, deeper_conditions: int = 5000, top_train: int = 200, top_test: int = 20,
         workers: int = 4, estimate: bool = False, pixel_median: str = PIXEL_MEDIAN, maps: Path | None = None,
         vocabulary: str | None = None):
@@ -694,7 +765,7 @@ def run(out: Path, runs: Path = Path("runs"), max_size: int = 8, same_size: int 
     search.run(timing)
     per_condition = (time.perf_counter() - tick) / max(len(timing), 1)
     log(f"conditions: {len(first)} elects, above and holds, {len(same)} same"
-        f"{'' if same_size is None else f' (at most {same_size} blocks)'}, "
+        f"{'' if same_size is None else f' (of a complexity of at most {same_size})'}, "
         f"{combine * (combine - 1) * 2} and; {pairs:,} pairs A != B; {per_condition * 1e3:.2f} ms a condition "
         f"({per_condition / pairs * 1e9:.3f} ns a Conditional, against ~0.35 s a method evaluated)")
     estimates = {"same": len(same) * per_condition, "simple": len(first) * per_condition,
@@ -730,8 +801,7 @@ def run(out: Path, runs: Path = Path("runs"), max_size: int = 8, same_size: int 
     deep_space = space.extended(deeper_items)
     deep_search = Search(deep_space)
     deep_trees = _best_conditions(stages, deeper_conditions)
-    sizes = dict(zip(deep_space.items, deep_space.sizes))
-    deep_conditions = Conditions(deep_search, deep_trees, [condition_size(tree, sizes) for tree in deep_trees])
+    deep_conditions = Conditions(deep_search, deep_trees)
     tick = time.perf_counter()
     deep_pools, best = deep_search.run(deep_conditions, log=log, label="deeper")
     count = len(deep_space.items)
@@ -894,7 +964,7 @@ def summary(out: Path, scores: dict[str, dict], chosen: dict[str, str], validate
         label = " = ".join(name for name in (named.get(source), chosen.get(source)) if name)
         cells = [label, f"{score['J']:.4f}", f"{score['J'] - NODE_COST * score['size']:.4f}",
                  *(f"{score[key]:.4f}" for key in ("sincere", "both", "answered")), f"{better:.0%}", f"{worse:.0%}",
-                 str(score["size"]), f"{validation.get(source, float('nan')):.4f}"]
+                 f"{score['size']:.1f}", f"{validation.get(source, float('nan')):.4f}"]
         table.add_row(*cells)
         lines.append("| " + " | ".join(cells) + " |")
     console.print(table)

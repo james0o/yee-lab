@@ -4,9 +4,10 @@ short, a subtree that is a method of yeelab.build.methods by its name (fptp, nan
 ...) and the frequent ones without a name by the ALIASES defined at the top of the file.
 
 The runs of before 2026-12-28 scored one burial only, both camps against the two with the
-most first choices, and J was of that: it does not compare with that of later runs. Their
-burial error is written as `both`, and the files written then, of one number less, are
-read as they are (row)."""
+most first choices, and their size was the number of distinct blocks and not the complexity of
+yeesearch.complexity: their J does not compare with that of later runs. Their burial error
+is written as `both`, and the files written then, of one number less, are read as they are
+(row)."""
 
 import re
 from pathlib import Path
@@ -78,7 +79,7 @@ def write_table(runs: list[Path], out: Path, max_j: float | None = None) -> int:
                 entry = entry | {"both": entry["burial"]}
             numbers = ", ".join(f"{entry[key]:8.6f}" if key in entry else "    None"
                                 for key in ("J", "sincere", "both", "answered"))
-            file.write(f"({numbers}, {entry.get('size', 0):3d}, {short(entry['method'])})\n")
+            file.write(f"({numbers}, {entry.get('size', 0):5.2f}, {short(entry['method'])})\n")
     return len(entries)
 
 

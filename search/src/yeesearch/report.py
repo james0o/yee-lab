@@ -124,7 +124,7 @@ def _print(rows: list[dict], set_name: str, size: int):
         main = row[str(SHARE)]
         table.add_row(row["name"], *(f"{main[key]:.4f}" for key in ("J", "sincere", "both", "answered")),
                       *(f"{row[str(s)]['J']:.4f}" for s in SHARES[1:]),
-                      *(f"{row[group]:.4f}" for group in groups), str(main.get("size", "")))
+                      *(f"{row[group]:.4f}" for group in groups), f"{main['size']:.1f}" if "size" in main else "")
     console.print(table)
     for row in rows:
         if row["name"].startswith("found"):

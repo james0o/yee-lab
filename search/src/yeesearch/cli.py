@@ -103,7 +103,7 @@ def score(method: str = typer.Argument(..., help="the expression of a method, as
 @app.command()
 def conditional(out: Path = typer.Option(..., help="directory of the search; the maps in it are reused"),
                 max_size: int = typer.Option(8, help="blocks of the enumerated primitives"),
-                same_size: int | None = typer.Option(None, help="blocks of a condition X == Y at most; none: any"),
+                same_size: float | None = typer.Option(None, help="complexity of a condition X == Y at most; none: any"),
                 combine: int = typer.Option(1000, help="best conditions combined with & and |"),
                 deeper: int = typer.Option(300, help="best Conditionals of each ranking taken a level deeper"),
                 deeper_conditions: int = typer.Option(5000, help="best conditions of the level deeper"),

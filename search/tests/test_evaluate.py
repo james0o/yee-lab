@@ -67,8 +67,8 @@ def test_objective_weighs_the_scenarios(prepared):
     assert all(found[name] == found["sincere"] for name in SCENARIOS)
     result = objective(METHODS["fptp"], {"sincere": [0.1, 0.3], "both_first": [0.2, 0.4], "both_score": [0.4, 0.6],
                                          "answered": [0.0, 0.2]})
-    assert [result[key] for key in ("sincere", "both", "answered", "size")] == pytest.approx([0.2, 0.4, 0.1, 2])
-    assert result["J"] == pytest.approx((0.2 + 0.4 + 0.1) / 3 + 2 * NODE_COST)
+    assert [result[key] for key in ("sincere", "both", "answered", "size")] == pytest.approx([0.2, 0.4, 0.1, 2.09])
+    assert result["J"] == pytest.approx((0.2 + 0.4 + 0.1) / 3 + 2.09 * NODE_COST)
     trimmed = objective(METHODS["fptp"], {name: [0.1] * 18 + [0.9, 0.0] for name in SCENARIOS})
     assert trimmed["sincere"] == pytest.approx(0.1)
 

@@ -19,10 +19,10 @@ thirds different burials (scenarios):
 The frontrunners are the same for every method, so that all are scored at the same points
 in the same scenario; the mean score names nearly those that the method's own count does.
 
-size(m) the complexity of m (grammar.complexity): its distinct blocks, a method used
-twice (in a condition and in a branch) paid for once, but not the totals and unions every
-method needs, more for Conditionals nested in Conditionals, and one more for every among=
-each time it occurs.
+size(m) the complexity of m (yeesearch.complexity): how long it takes to describe it. A block
+costs what is inside it, once a method, and each block written; a part used twice (in a
+condition and in a branch) is written once, and one repeated with a change costs only the
+change.
 
 e_ks is the error of the method over the error of a random winner, REGION of it that on
 the focus region of the Yee diagram of k (around the candidates) and WHOLE of it that on
@@ -53,8 +53,9 @@ from yeelab.build.voters import FIRST, PAIRWISE, PROFILE, Ballots, Voters
 from yeelab.margin import regions, shares
 from yeelab.margin.metrics import FOCUS_ROUND, _area_weights, focus_distance
 
+from yeesearch.complexity import complexity
 from yeesearch.configs import Config
-from yeesearch.grammar import complexity, needs as grammar_needs
+from yeesearch.grammar import needs as grammar_needs
 
 NEEDS = grammar_needs()  # the shares cached for every configuration
 # a configuration is read on every score ballot of the grammar in turns: each one's table is
@@ -69,7 +70,7 @@ SCENARIOS = tuple(WEIGHTS)
 # how the voters vote in each state: sincerely, or burying against the frontrunners of a poll, those of both camps
 # (None) or only those of the camp of the first or of the second frontrunner
 STATES = ((None, None), (POLL, None), (SCORE_POLL, None), (SCORE_POLL, 0), (SCORE_POLL, 1))
-NODE_COST = 0.0001  # per block: 15 blocks cost 0.0015, a tenth of a typical J (0.0003 before 2026-10-28)
+NODE_COST = 0.0001  # a unit of complexity: 15 of them cost 0.0015, a tenth of a typical J (0.0003 before 2026-10-28)
 TRIM = 0.05  # of the configurations left out of J's mean at each end, for each method
 PIXEL_MEDIAN = "geometric"  # where a point of the voter grid is drawn: as the web UI starts (Scorer)
 REGION, WHOLE = 0.8, 0.2  # of the error around the candidates and on the whole diagram (2026-10-28; 1 and 0 before)
