@@ -149,7 +149,10 @@ method pays for a definition once, however often it uses the block:
   caption: [The operations inside the blocks (`definitions.OPERATIONS`).])
 
 So DAC, one block, is not simpler than FPTP, whose three are short: what is hidden in a block
-is paid for too.
+is paid for too. `Unbeaten` and `Dominance` have no definition of their own but those of minimax,
+`weakest` and `highest`: the Condorcet winner is the candidate who does best in their worst
+comparison, where that one is won, and minimax elects the same one there. So the two cost the
+same, alone and as a finalist; the check that the comparison is won is left out.
 
 *What is written.* The words of a method are
 

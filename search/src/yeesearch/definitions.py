@@ -104,10 +104,6 @@ def lead(t):
     return (first - second) / sum(t.values())
 
 
-def dominance(s, C):
-    return max(min(s[c, e] for e in C if e != c) for c in C)
-
-
 def threshold(measure, limit):
     return measure > limit
 
@@ -149,10 +145,6 @@ def eliminate_mean(count, C):
         t = count(C)
         C = {c for c in C if t[c] > sum(t.values()) / len(C)}
     return C
-
-
-def unbeaten(s, C):
-    return {c for c in C if all(s[c, e] > 0 for e in C if e != c)}
 
 
 def king(s, C, a, t):
@@ -205,6 +197,5 @@ def operations(definition) -> int:
 
 OPERATIONS = {definition.__name__: operations(definition) for definition in (
     plurality, antiplurality, borda, score, coarse, closest, tally, trimmed, median, graduated, margins,
-    score_comparisons, strongest_paths, weakest, top, lead, dominance, threshold, same, both, some_trim_elects, highest,
-    highest_few, drawn, eliminate_lowest, eliminate_mean, unbeaten, king, smith, coalitions, bucklin, conditional,
-    union)}
+    score_comparisons, strongest_paths, weakest, top, lead, threshold, same, both, some_trim_elects, highest,
+    highest_few, drawn, eliminate_lowest, eliminate_mean, king, smith, coalitions, bucklin, conditional, union)}

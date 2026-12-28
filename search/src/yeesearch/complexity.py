@@ -5,7 +5,8 @@ description, in the language of the blocks of yeelab.build, in operations (defin
 
     what is inside the blocks   the OPERATIONS of the definition of every kind of block the
                                 method uses, once however often it uses it: DAC is one block, but
-                                longer inside than the three of FPTP
+                                longer inside than the three of FPTP; Unbeaten and Dominance have
+                                those of Weakest and Highest (WORST)
     what is written             WORD for every block, but not for a Tally, Weakest or Union,
                                 without which no ballot or comparison gives a winner; the
                                 blocks written before are named, not written again, and a part
@@ -33,11 +34,14 @@ UNIT = 11  # operations of one unit of complexity: the median of 1000 methods fo
 NEST = 2  # words a Conditional costs more for each Conditional it is nested in
 AMONG = 1  # words every among= costs more, each time it occurs
 FREE = (Tally, Weakest, Union)
+# The candidate who does best in their worst comparison: the winner of minimax, and the Condorcet winner where that
+# comparison is won. So the two cost the same, alone and inside a method; the check that it is won is left out.
+WORST = ("weakest", "highest")
 DEFINED = {  # the definitions of the blocks by their type, but of those that depend on their parameters (inside)
     "Plurality": ("plurality",), "AntiPlurality": ("antiplurality",), "BordaCount": ("borda",), "Score": ("score",),
     "Coarse": ("score", "coarse"), "Margins": ("margins",), "Pairwise": (), "ScoreComparisons": ("score_comparisons",),
     "StrongestPaths": ("strongest_paths",), "Weakest": ("weakest",), "Top": ("top",), "Lead": ("lead",),
-    "Dominance": ("dominance",), "Threshold": ("threshold",), "WinnerComparison": ("same",),
+    "Dominance": WORST, "Threshold": ("threshold",), "WinnerComparison": ("same",),
     "CombinedCondition": ("both",), "TrimmedWinnerCondition": ("some_trim_elects", "trimmed"), "Drawn": ("drawn",),
     "Smith": ("smith",), "DescendingCoalitions": ("coalitions",), "Bucklin": ("bucklin",),
     "Conditional": ("conditional",), "Union": ("union",), "Undecided": ()}
@@ -56,7 +60,7 @@ def inside(block) -> dict[str, int]:
         case D21(ordinal=True):
             names = ("closest",)
         case Unbeaten():
-            names = ("unbeaten",) if block.against is None else ("unbeaten", "king")
+            names = WORST if block.against is None else (*WORST, "king")
         case _:
             names = DEFINED.get(type(block).__name__)
             if names is None:

@@ -29,8 +29,11 @@ def six(voters):
     return [defs.score(d, C, 6, 1.5) for d in voters]
 
 
-def runoff(s, two):
-    return defs.unbeaten(s, two)
+def unbeaten(s, C):
+    """Whoever does best in their worst comparison, as minimax elects them, where that one is won."""
+    worst = defs.weakest(s, C)
+    best = defs.highest(worst, C)
+    return {best} if worst[best] > 0 else set()
 
 
 DEFINED = {  # the methods by the definitions: the winner, or the set of it
@@ -38,13 +41,13 @@ DEFINED = {  # the methods by the definitions: the winner, or the set of it
     "borda": lambda v: defs.highest(counts(defs.borda)(v)(C), C),
     "irv": lambda v: defs.eliminate_lowest(counts(defs.plurality)(v), C),
     "nanson": lambda v: defs.eliminate_mean(counts(defs.borda)(v), C),
-    "condorcet": lambda v: defs.unbeaten(defs.margins(v, C), C),
-    "schulze": lambda v: defs.unbeaten(defs.strongest_paths(defs.margins(v, C), C), C),
+    "condorcet": lambda v: unbeaten(defs.margins(v, C), C),
+    "schulze": lambda v: unbeaten(defs.strongest_paths(defs.margins(v, C), C), C),
     "minimax": lambda v: defs.highest(defs.weakest(defs.margins(v, C), C), C),
     "koth": lambda v: defs.king(defs.margins(v, C), C, defs.highest(counts(defs.plurality)(v)(C), C),
                                 counts(defs.plurality)(v)(C)),
-    "resistant": lambda v: defs.conditional(defs.threshold(defs.dominance(defs.margins(v, C), C) / N, 0.1),
-                                            defs.unbeaten(defs.margins(v, C), C),
+    "resistant": lambda v: defs.conditional(defs.threshold(max(defs.weakest(defs.margins(v, C), C).values()) / N, 0.1),
+                                            unbeaten(defs.margins(v, C), C),
                                             defs.eliminate_lowest(counts(defs.plurality)(v), C)),
     "dac": lambda v: defs.coalitions(v, C),
     "bucklin": lambda v: defs.bucklin(v, C),
@@ -54,9 +57,9 @@ DEFINED = {  # the methods by the definitions: the winner, or the set of it
     "trimmed": lambda v: defs.highest(defs.trimmed(six(v), C, N // 4), C),
     "coarse_3": lambda v: defs.highest(defs.trimmed([defs.coarse(b, C, 3) for b in six(v)], C, N // 4), C),
     "minimax_score": lambda v: defs.highest(defs.weakest(defs.score_comparisons(six(v), C), C), C),
-    "star": lambda v: runoff(defs.score_comparisons(six(v), C), defs.highest_few(defs.tally(six(v), C), C, 2)),
+    "star": lambda v: unbeaten(defs.score_comparisons(six(v), C), defs.highest_few(defs.tally(six(v), C), C, 2)),
     "d20": lambda v: defs.highest(defs.tally([defs.closest(d, C, 2) for d in v], C), C),
-    "two_round": lambda v: runoff(defs.margins(v, C), defs.highest_few(counts(defs.plurality)(v)(C), C, 2)),
+    "two_round": lambda v: unbeaten(defs.margins(v, C), defs.highest_few(counts(defs.plurality)(v)(C), C, 2)),
 }
 
 
@@ -109,13 +112,17 @@ def step(levels: int, inner):
 
 def test_a_block_costs_what_is_inside_it_and_a_repeated_step_its_changes():
     """What the size of the blocks alone did not see: DAC, one block, is more than FPTP, two; each
-    more step of a chain that only changes a number costs a word or two, a different one far more."""
+    more step of a chain that only changes a number costs a word or two, a different one far more. And
+    a Condorcet winner costs what minimax does, alone and as a finalist."""
     assert complexity(METHODS["dac"]) > complexity(METHODS["fptp"])
     last = METHODS["score"]
     one, two, three = step(2, last), step(2, step(3, last)), step(2, step(3, step(6, last)))
     assert 0 < complexity(two) - complexity(one) <= 2 * WORD / UNIT + 0.01
     assert complexity(three) - complexity(two) == pytest.approx(complexity(two) - complexity(one), abs=0.02)
     assert complexity(step(2, step(3, METHODS["irv"]))) - complexity(step(2, last)) > 3 * WORD / UNIT
+    condorcet, minimax = Unbeaten(ScoreComparisons(score_ballot)), METHODS["minimax_score"]
+    for method in (lambda winner: winner, lambda winner: Unbeaten(Margins(Pairwise()), among=last | winner)):
+        assert complexity(method(condorcet)) == complexity(method(minimax))
 
 
 def test_every_among_is_paid_for_each_time_it_occurs():
