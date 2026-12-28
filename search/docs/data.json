@@ -8353,6 +8353,7 @@
  },
  "methods": {
   "star": "Unbeaten(ScoreComparisons(Score(6, power=1.5)), among=Highest(Tally(Score(6, power=1.5)), n=2))",
+  "minimax_score": "Highest(Weakest(ScoreComparisons(Score(6, power=1.5))))",
   "star_two_round": "Unbeaten(ScoreComparisons(Score(6, power=1.5)), among=Highest(Tally(Score(6, power=1.5))) | Unbeaten(Margins(Pairwise()), among=Highest(Tally(Plurality()), n=2)))",
   "mj": "Highest(Tally(Score(6, power=1.5), statistic=\"median\"))",
   "two_round": "Unbeaten(Margins(Pairwise()), among=Highest(Tally(Plurality()), n=2))",
@@ -8378,6 +8379,17 @@
    "size": 5,
    "better": 0.6173913043478261,
    "worse": 0.3130434782608696
+  },
+  "minimax_score": {
+   "sincere": 0.007173471153846154,
+   "both_first": 0.012816048076923079,
+   "both_score": 0.018094115384615386,
+   "answered": 0.007863370192307692,
+   "J": 0.010463956134445465,
+   "raw": 0.010163956134445465,
+   "size": 3,
+   "better": 0.7434782608695653,
+   "worse": 0.1782608695652174
   },
   "star_two_round": {
    "sincere": 0.012627701923076924,

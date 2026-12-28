@@ -303,7 +303,8 @@ def test_config_lists_every_method():
     assert "system321" in config["scores"]
     assert "system321" not in config["score_levels"]
     assert config["fixed_score_levels"]["system321"] == [3]
-    assert [name for name in config["score_comparisons"] if name in TESTED_METHODS] == ["star", "system321"]
+    assert [name for name in config["score_comparisons"] if name in TESTED_METHODS] == [
+        "star", "minimax_score", "system321"]
     assert config["tie_weight"] == 0 and config["tie_weight_step"] == 0.05
     assert config["spread_power"] == 2.0
     assert config["spread_powers"] == [2.0]  # only rms: the UI shows no slider and no power

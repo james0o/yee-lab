@@ -79,8 +79,8 @@ BATCH = 1024  # conditions in one matrix product
 BEST = 6  # of f and of g of a condition, whose pairs are tried
 KEEP = 4  # pairs of a condition kept
 POOL = 50_000  # the best Conditionals kept over all conditions, of each ranking
-BASELINES = ("star", "star_two_round", "mj", "search_1", "search_2", "search_3", "search_4", "search_5", "search_6",
-             "search_7", "search_8", "d20")
+BASELINES = ("star", "minimax_score", "star_two_round", "mj", "search_1", "search_2", "search_3", "search_4",
+             "search_5", "search_6", "search_7", "search_8", "d20")
 EXTRA = ()  # methods of yeelab.build.methods outside the grammar taken as primitives (D20 is in it since 2026-10-28)
 
 # ---------------------------------------------------------------- trees

@@ -549,6 +549,7 @@ def test_methods_are_the_expressions_they_print_as():
         "koth": koth,
         "score": Highest(Tally(Score(6, power=1.5))),
         "star": Unbeaten(ScoreComparisons(Score(6, power=1.5)), among=Highest(Tally(Score(6, power=1.5)), n=2)),
+        "minimax_score": Highest(Weakest(ScoreComparisons(Score(6, power=1.5)))),
     }
     assert {name: METHODS[name] for name in expected} == expected
     assert set(expected) <= set(TESTED_METHODS)  # in the order of the web UI's groups (methods.GROUPS)

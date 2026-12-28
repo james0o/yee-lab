@@ -850,6 +850,12 @@ smallest worst defeat, which is the candidate that the Condorcet winner method f
 closest to being one (@sec-zero-sets), so minimax extends it to cycles. Unlike Schulze it
 looks at a single defeat and not at paths of defeats.
 
+*Score minimax* (`minimax_score`, `Highest(Weakest(ScoreComparisons(Score(6, power=1.5))))`)
+is the same rule on the score ballots of @sec-score. Instead of $ell_(i j)$ it takes STAR's
+comparison $x_(i j)$, the share of the voters who score $c_i$ above $c_j$ minus that who score
+$c_j$ above $c_i$: voters who give both the same score abstain. With the tie weight $w = 1$
+they count by their ranking, $x_(i j) = ell_(i j)$, and it is Minimax (@sec-star-strategy).
+
 *Black.* The Condorcet winner if there is one, otherwise the Borda winner. Every pixel
 has a winner, never a cycle, and like Schulze, Baldwin and Nanson, Black differs from
 the Condorcet winner diagram only where there is a cycle.

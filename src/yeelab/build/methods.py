@@ -74,6 +74,8 @@ resistant = Conditional(Dominance(M) > RESISTANT, condorcet, irv)
 # STAR: the two highest mean scores, head to head on the scores of each ballot (equal
 # scores abstain by default); a tie is a draw
 star = Unbeaten(ScoreComparisons(score_ballot), among=Highest(Tally(score_ballot), n=2))
+# minimax on the same comparisons: the smallest worst defeat on the scores of each ballot
+minimax_score = Highest(Weakest(ScoreComparisons(score_ballot)))
 
 top3 = Highest(Tally(Plurality()), n=3)
 top2 = Highest(Tally(AntiPlurality()), n=2, among=top3)
@@ -280,7 +282,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
     "First choices and runoffs": ("fptp", "two_round", "three_round", "irv", "dac", "bucklin"),
     "Borda": ("borda", "baldwin", "nanson"),
     "Condorcet": ("condorcet", "schulze", "minimax", "black", "koth", "resistant"),
-    "Score": ("score", "star", "system321", "d21", "d20"),
+    "Score": ("score", "star", "minimax_score", "system321", "d21", "d20"),
     "Median and trimmed scores": ("mj", "quantile_40", "quantile_60", "trimmed", "trimmed_low", "coarse_3",
                                   "coarse_2"),
     "Sketches (built by hand)": SKETCHES,

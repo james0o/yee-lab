@@ -19,7 +19,7 @@ from yeesearch.evaluate import NODE_COST, SCENARIOS, trimmed, weighed
 from yeesearch.grammar import complexity, distinct_size, size
 from yeesearch.primitives import MapStore
 
-SHOWN = ("star", "star_two_round", "mj", "two_round", "irv", "fptp", *FOUND)
+SHOWN = ("star", "minimax_score", "star_two_round", "mj", "two_round", "irv", "fptp", *FOUND)
 EXAMPLES = ("fptp", "star", "star_two_round", "search_1", "search_5", "search_6", "adhoc", "con_fptp")
 
 
