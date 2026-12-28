@@ -345,10 +345,10 @@ every point (of every configuration in every state, weighted as in $J$),
 $ J("Conditional"(c, A, B)) = c dot l_A + (1 - c) dot l_B + "cost", $
 a part of $A$ alone and a part of $B$ alone. For a condition, the best two methods are the
 best $A$ of the first part and the best $B$ of the second, and the products $c dot l_X$ of
-all conditions with all methods are one matrix product: about $1.6 dot 10^12$ Conditionals
-in 10 minutes on 4 cores, under half a nanosecond each. The conditions are where a method
+all conditions with all methods are one matrix product: about $2.6 dot 10^12$ Conditionals,
+under half a nanosecond each on 4 cores. The conditions are where a method
 elects someone, `Top` or `Lead` of a tally against every threshold, $X == Y$ of every two
-methods of the library (about 340 000 that differ), and `&` of two of the best of those, each
+methods of the library (about 490 000 that differ), and `&` of two of the best of those, each
 maybe negated: with $A$ and $B$ swapped, every `&` and `|`.
 
 That is exact but for the answered burial. Whether it pays depends on whom the whole
@@ -462,7 +462,7 @@ A union is only of two leaves, a Conditional being no finalist. The anchors and 
 totals read shares the voters already have for every method (@ch-fast), so the vocabulary
 needs nothing new. The search of Conditionals (`conditional --anchored`) takes as its
 library the methods of this vocabulary without a Conditional (`grammar.anchored_library`,
-about 1500), and reads Top and Lead of the first choices and of the mean score as measures;
+about 1560), and reads Top and Lead of the first choices and of the mean score as measures;
 Dominance as a condition is only in the genetic programming, the maps of the
 library holding no more measures than those.
 
