@@ -37,6 +37,7 @@ are ranked too ("alone"), the best of them being new methods themselves. Two lev
 Conditionals of the best conditions, A1, A2 and B free, are searched apart (Nested): the
 J of Conditional(c1, A1, Conditional(c2, A2, B)) is three sums apart as well. In the coarse
 vocabulary longer chains are searched too, of one step repeated with a change (Chains).
+The finals of every two primitives are ranked apart ("finals", yeesearch.finals).
 
 J's mean is trimmed (evaluate.objective), which no sum over points is either: the search
 sums over the configurations of middle difficulty (Search).
@@ -68,6 +69,7 @@ from yeesearch.complexity import NEST, UNIT, WORD, Part, after, complexity, piec
 from yeesearch.evaluate import (NODE_COST, PIXEL_MEDIAN, SCENARIOS, WEIGHTS, Scorer, elected, objective, trimmed,
                                 weighed)
 from yeesearch import grammar
+from yeesearch.finals import Finals, duels
 from yeesearch.grammar import (COARSE_BALLOTS, COARSE_LEVELS, THRESHOLDS, TIE_WEIGHTS, anchored_library, coarse_leaves,
                                coarse_probes, from_block, plain_leaves)
 from yeesearch.pool import parse
@@ -79,7 +81,7 @@ VALIDATION_SET, VALIDATION_SIZE = "validation", 24
 BLOCK = (WORD + 1) / UNIT  # the complexity of a Conditional, a comparison or an &: written, and one operation inside
 COSTS = {"J": NODE_COST, "raw": 0.0}  # the rankings of Conditionals: by J, and without the cost of the size
 RANKINGS = COSTS | {"alone": NODE_COST, "nested": NODE_COST, "nested_raw": 0.0,  # and the primitives alone, Nested
-                    "chains": NODE_COST}  # and Chains, in the coarse vocabulary
+                    "chains": NODE_COST, "finals": NODE_COST}  # and Chains, in the coarse vocabulary, and the finals
 # methods whose agreements with others go into Nested's conditions: burial moves neither fptp's first choices nor
 # two_round's head-to-head of the frontrunners, and D20 is weak alone but may tell where others are right
 AGREEING = ("fptp", "two_round", "d20")
@@ -259,8 +261,11 @@ class Space:
             return self.maps[self.index[tree]]
         if tree in self.probe_index:
             return self.probe_maps[self.probe_index[tree]]
-        if isinstance(tree, str):
-            raise KeyError(f"no maps of {tree}")
+        if isinstance(tree, str):  # a final or a duel, no item: the store has its maps
+            maps, ok = self.store.stacked([tree])
+            if not ok[0]:
+                raise ValueError(f"maps failed: {tree}")
+            return maps[0]
         return np.where(self.mask_of(tree[1]), self.map_of(tree[2]), self.map_of(tree[3]))
 
     def mask_of(self, condition) -> np.ndarray:
@@ -919,7 +924,7 @@ def run(out: Path, runs: Path = Path("runs"), max_size: int = 8, same_size: floa
     store = MapStore.of(maps, TRAIN_SET, TRAIN_SIZE)
     sources = library(runs, max_size, vocabulary)
     probes = coarse_probes(sources) if vocabulary == "coarse" else []
-    store.compute(sources + probes, workers, log=log)
+    store.compute(sources + probes + duels(store), workers, log=log)
     items, alias = distinct(store, sources)
     probes = [probe for probe in probes if all(rows.get(probe, -1) >= 0 for rows in store.rows)]
     space = Space(store, items, pixel_median=pixel_median, probes=probes, alias=alias)
@@ -946,6 +951,8 @@ def run(out: Path, runs: Path = Path("runs"), max_size: int = 8, same_size: floa
         f"{(len(first) + len(same) + combine * (combine - 1) * 2) * pairs:,.0f} Conditionals before the level deeper")
     if estimate:
         return
+    finals = Finals(space).best(top_train, log) if grammar.comparisons() else []
+    store.compute(finals, workers, log=log)
     tick = time.perf_counter()
     same = same.unique()
     log(f"  {len(same)} distinct same conditions ({time.perf_counter() - tick:.0f} s)")
@@ -963,14 +970,14 @@ def run(out: Path, runs: Path = Path("runs"), max_size: int = 8, same_size: floa
     pools, best = search.run(both, log=log, label="and")
     stages["and"] = (both, pools, best)
     record["and"] = _stage(both, best, pairs, time.perf_counter() - tick)
-    # one level deeper: the best Conditionals as items, with the best conditions
+    # one level deeper: the best Conditionals and finals as items, with the best conditions
     found_first = {name: [] for name in COSTS}
     for name, cost in COSTS.items():
         for label, (conditions, pools, _) in stages.items():
             found_first[name] += candidates(space, conditions, pools[name], deeper, cost)
         found_first[name] = _best_distinct(space, found_first[name], deeper)
     deeper_items = [entry["tree"] for name in COSTS for entry in found_first[name]]
-    deep_space = space.extended(deeper_items)
+    deep_space = space.extended(deeper_items + finals)
     deep_search = Search(deep_space)
     deep_trees = _best_conditions(stages, deeper_conditions)
     deep_conditions = Conditions(deep_search, deep_trees)
@@ -997,10 +1004,11 @@ def run(out: Path, runs: Path = Path("runs"), max_size: int = 8, same_size: floa
     for name, cost in COSTS.items():
         entries = found_first[name] + candidates(deep_space, deep_conditions, deep_pools[name], top_train, cost)
         train[name] = _best_distinct(deep_space, entries, top_train)
-    train["alone"] = [{"tree": items[k]} | {key: value for key, value in space.score(items[k]).items() if key != "errors"}
-                      for k in np.argsort(alone)[:top_train]]
-    for entry in train["alone"]:
-        entry["rank"] = entry["J"]
+    for name, methods in (("alone", [items[k] for k in np.argsort(alone)[:top_train]]), ("finals", finals)):
+        train[name] = [{"tree": method} | {key: value for key, value in space.score(method).items() if key != "errors"}
+                       for method in methods]
+        for entry in train[name]:
+            entry["rank"] = entry["J"]
     for name in ("nested", "nested_raw"):
         train[name] = candidates(space, nested, nested_pools["raw" if name == "nested_raw" else "J"], top_train,
                                  RANKINGS[name])
@@ -1116,7 +1124,7 @@ def summary_again(out: Path, top: int):
     """summary() from the files of a finished search."""
     validated = json.loads((out / "validation.json").read_text())
     for name in RANKINGS:
-        for entry in validated.setdefault(name, []):  # of a search of before 2026-12-28, without chains
+        for entry in validated.setdefault(name, []):  # of an older search, without chains or finals
             entry["tree"] = as_tree(entry["tree"])
     test = json.loads((out / "test.json").read_text())
     summary(out, test["scores"], test["chosen"], validated, test["pixel_median"])

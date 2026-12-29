@@ -31,9 +31,9 @@ BLAS_THREADS = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS")
 _prepared: dict[tuple[str, int], list[Prepared]] = {}  # per worker: the configurations of a set on a grid
 
 
-def parse(source: str):
-    """The block of a method's repr."""
-    return eval(source, dict(NAMESPACE))  # noqa: S307 -- our own reprs
+def parse(source: str, **names):
+    """The block of a method's repr, `names` those of blocks that yeelab.build has not."""
+    return eval(source, NAMESPACE | names)  # noqa: S307 -- our own reprs
 
 
 class _Inline:

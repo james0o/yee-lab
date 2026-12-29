@@ -12,7 +12,8 @@ Conditional(c, A, B) elects in a state where(c, A, B) of what c, A and B give in
 the maps of the primitives give the maps of any Conditional of them, without running a
 block. Its winner in the answered burial then follows from its own winners in the states
 and the frontrunners at each point (evaluate.elected), which are kept beside the measures. A
-source may be a condition too (Holds): where it holds, its map elects 0.
+source may be a condition too (Holds): where it holds, its map elects 0; or a runoff of the
+same two candidates everywhere (Both), for the finals of two methods (yeesearch.finals).
 
 The maps of a set are kept in a directory (MapStore), a file for every configuration and
 batch of methods, so that a stopped computation goes on where it stopped; a worker holds
@@ -152,6 +153,20 @@ class Holds(Winner):
         return repr(self.condition)
 
 
+@dataclass(frozen=True)
+class Both(Winner):
+    """The same two candidates everywhere, by their numbers, those of them that there are."""
+
+    first: int
+    second: int
+    needs = frozenset()
+    seats = None
+
+    def select(self, voters):
+        chosen = np.isin(np.arange(voters.n_candidates), (self.first, self.second))
+        return np.broadcast_to(chosen, (*voters.shape, len(chosen))), np.full(voters.shape, np.inf)
+
+
 def config_maps(set_name: str, index: int, grid: int, sources: list[str], measures: bool) -> dict:
     """The maps (S, 5, G, G) int8 of the sources on one configuration of a set, in every
     one of STATES (G = side(grid)), the indices of those that fail, and with `measures`
@@ -163,7 +178,7 @@ def config_maps(set_name: str, index: int, grid: int, sources: list[str], measur
     failed = []
     for k, source in enumerate(sources):
         try:
-            method = parse(source)
+            method = parse(source, Both=Both)
             maps[k] = batch.states(Holds(method) if isinstance(method, Condition) else method)[0]
         except Exception:  # noqa: BLE001 -- a method that fails anywhere is left out of the library
             failed.append(k)

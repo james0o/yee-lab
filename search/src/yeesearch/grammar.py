@@ -324,6 +324,17 @@ def coarse_leaves() -> dict[str, "Node"]:
     return leaves
 
 
+def comparisons() -> list:
+    """The comparisons that decide a final of two methods (yeesearch.finals) in this grammar: of
+    the scores of a ballot, those who score both alike abstaining or by their ranking, and of the
+    rankings; in the coarse vocabulary those of coarse_runoff. None in the plain one, which has no
+    runoff, and in the anchored one, whose library has the final of every two leaves already."""
+    if "runoff" not in RULES and "coarse_runoff" not in RULES:
+        return []
+    ballots, others = (SCORE_BALLOTS, [M]) if "runoff" in RULES else (COARSE_BALLOTS, [])
+    return [ScoreComparisons(ballot, tie_weight=weight) for ballot in ballots.values() for weight in TIE_WEIGHTS] + others
+
+
 def coarse_probes(sources: list[str]) -> list[str]:
     """The conditions has_winner, of each level of COARSE_TRIMMED, of the sources that are
     methods among the leaves of the coarse vocabulary: the conditions it adds to the search

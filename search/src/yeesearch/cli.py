@@ -120,8 +120,8 @@ def conditional(out: Path = typer.Option(..., help="directory of the search; the
                 anchored: bool = typer.Option(False, help="only the anchored vocabulary "
                                                           "(grammar.restrict_to_anchored)"),
                 extra: bool = typer.Option(False, help="with --coarse, D20, DAC and KOTH too")):
-    """Every Conditional(c, A, B) of the primitives (the grammar up to --max-size blocks,
-    the known methods, the best of the GP runs), scored from their maps."""
+    """Every Conditional(c, A, B) and every final of two of the primitives (the grammar up to
+    --max-size blocks, the known methods, the best of the GP runs), scored from their maps."""
     from yeesearch.conditional import run, summary_again
 
     vocabulary = _vocabulary(plain, coarse, extra, anchored)

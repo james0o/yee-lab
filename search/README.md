@@ -15,7 +15,7 @@ uv run yee-search score 'Unbeaten(StrongestPaths(Margins(Pairwise())))'
 uv run yee-search table runs/first                        # every method it scored, written short, in runs/first/methods.py
 uv run yee-search find runs/first nanson among=top2       # those of them that hold both, best first, highlighted
 uv run yee-search grids                               # does the coarse training grid order methods as a fine one?
-uv run yee-search conditional --out runs/cond         # every Conditional(c, A, B) of the small methods, from their maps
+uv run yee-search conditional --out runs/cond         # every Conditional(c, A, B) and final of two of the small methods, from their maps
 ./night.sh 06:00                                      # a night: the Conditionals, then gp from their best, then the report
 ./night.sh 06:00 4 plain                              # the same over methods simple to explain only (--plain)
 ./night.sh 06:00 4 anchored                           # scored methods and burial-resistant anchors, joined by Conditionals and runoffs (--anchored)
@@ -29,5 +29,6 @@ A run directory holds `evals.jsonl` (every method scored on the training set),
 
 `conditional` enumerates every method of the grammar up to 8 blocks, computes once where
 each one elects whom on every configuration (sincerely and buried in each way), and scores
-every Conditional of two of them from those maps (`yeesearch.conditional`); its directory
+every Conditional and every final of two of them from those maps (`yeesearch.conditional`,
+`yeesearch.finals`); its directory
 holds the maps, `train.json`, `validation.json`, the test report and `summary.md`.

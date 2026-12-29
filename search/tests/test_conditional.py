@@ -3,7 +3,7 @@ import itertools
 import numpy as np
 import pytest
 
-from yeelab.build import CoarseTrim, Highest, Tally
+from yeelab.build import CoarseTrim, Highest, Tally, Unbeaten
 from yeelab.build.methods import METHODS
 
 from yeesearch import grammar
@@ -11,6 +11,7 @@ from yeesearch.complexity import complexity
 from yeesearch.conditional import (BLOCK, COSTS, Chains, Conditions, SamePairs, Search, Space, block, combined,
                                    distinct, joins, simple)
 from yeesearch.evaluate import NODE_COST, SCENARIOS, Prepared, errors, objective
+from yeesearch.finals import Finals, duels
 from yeesearch.grammar import COARSE_BALLOTS, build_method, coarse_probes, from_block, size
 from yeesearch.pool import parse
 from yeesearch.primitives import MapStore, config_maps, enumerated, trees
@@ -26,8 +27,9 @@ FPTP, TWO, SCORE, CONDORCET, MJ, IRV, STAR, DAC, KOTH = SOURCES
 @pytest.fixture(scope="module")
 def store(tmp_path_factory):
     store = MapStore(tmp_path_factory.mktemp("maps"), "train", GRID, count=COUNT)
+    sources = SOURCES + [DAC_TOO] + duels(store)
     for k in range(COUNT):
-        store.add(k, SOURCES + [DAC_TOO], config_maps("train", k, GRID, SOURCES + [DAC_TOO], measures=True))
+        store.add(k, sources, config_maps("train", k, GRID, sources, measures=True))
     return store
 
 
@@ -116,6 +118,19 @@ def test_the_search_finds_the_best_pair_of_every_condition(space):
             tree = ("if", conditions[int(pool.condition[0])], space.items[pool.a[0]], space.items[pool.b[0]])
             assert pool.J[0] == pytest.approx(products(tree, search) - (NODE_COST - cost) * screened(tree, space),
                                               abs=1e-5)
+
+
+def test_finals_are_scored_as_their_blocks_and_the_best_is_found(space, prepared):
+    """What the maps and the duels of every two candidates give for a final of two methods is what Unbeaten
+    among their winners errs, run on the voters; and best() has the least J of all of them."""
+    finals, pairs, least = Finals(space), np.array(list(itertools.combinations(range(len(SOURCES)), 2))), []
+    for n, comparison in enumerate(grammar.comparisons()):
+        methods = [Unbeaten(comparison, among=block(SOURCES[a]) | block(SOURCES[b])) for a, b in pairs]
+        J = finals.errors(n, pairs) + NODE_COST * np.array([complexity(method) for method in methods])
+        for k in range(n, len(pairs), 9):
+            assert J[k] == pytest.approx(objective(methods[k], errors(methods[k], prepared))["J"], rel=1e-12)
+        least.append((J.min(), repr(methods[J.argmin()])))
+    assert finals.best(3)[0] == min(least)[1]
 
 
 def test_alike_methods_are_one_primitive(store):

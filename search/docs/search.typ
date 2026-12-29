@@ -365,6 +365,17 @@ three parts of one method each, so one matrix product a pair of conditions gives
 three methods. Every two of about 2000 conditions are tried: the best of all, and the best
 agreements $X == Y$ of FPTP, the two-round system and D20 with any other method.
 
+== Finals of two methods <sec-finals>
+
+In a final `Unbeaten(s, among=A | B)` the winners of two methods $A$ and $B$ meet in a
+comparison $s$, as in `search_7`. Who beats whom does not depend on $A$ and $B$, so the maps of
+the library and of the duel of every two candidates give the winners of a final in every state,
+and its $J$ exactly. The comparisons are those of the scores of approval or of Score(6), the
+voters who score both alike abstaining or deciding by their ranking, and those of the
+rankings: with every two methods of the library 3.0 million finals, in a few minutes. In the coarse
+vocabulary the finalists are two leaves (@ch-coarse); the library of the anchored one has
+such finals already, and the plain one allows none.
+
 == Exact scores
 
 The matrix products sum over the points, which the trimmed mean, the complexity and the
@@ -373,9 +384,9 @@ all methods alike (by the median error of the library, as a method's best and wo
 configurations are mostly those), pay for a block that several parts have once but not less
 for a part that repeats another with a change, and share the answered burial out between the
 branches. The best of them, by the products, are then scored exactly,
-ten times as many as are kept. They are ranked five ways: by $J$, without the cost of the
+ten times as many as are kept. They are ranked six ways: by $J$, without the cost of the
 complexity ("raw", to see whether a Conditional helps at all), the methods of the library
-alone, and two levels by $J$ and raw.
+alone, two levels by $J$ and raw, and the finals.
 
 = The plain vocabulary <ch-plain>
 
@@ -414,8 +425,8 @@ a microsecond or a few a point); and those combined by & and |, `has_winner` nev
 inside them, as no block negates it. So `Conditional(has_winner(3, two_round), two_round, X)`
 keeps the two-round winner where a trimmed mean of the three groups agrees with it. Top and Lead
 are not in it. The search of Conditionals takes these leaves and the runoffs among a draw or the
-best of a trimmed mean as its library (not those among two leaves, left to the genetic
-programming), and `has_winner` of each leaf as conditions, from maps of their own that are no
+best of a trimmed mean as its library (those among two leaves are its finals,
+@sec-finals), and `has_winner` of each leaf as conditions, from maps of their own that are no
 primitives (`primitives.Holds`).
 
 The search of Conditionals has a stage of its own for the chains (`conditional.Chains`). A
@@ -500,6 +511,11 @@ would add.
 
 = The methods found <ch-results>
 
+The full search finds `search_7_3` by itself, among 3.0 million finals (@sec-finals), and nothing
+better: its $J$ is 0.01020 on the test set and 0.00921 on 229 new configurations, that of the
+next best final 0.01027 and 0.00930, and of the best Conditional 0.01036 and 0.00949, both of
+them larger methods.
+
 #let shown = data.scores.pairs().sorted(key: p => p.at(1).J)
 #show table.cell.where(y: 0): set par(justify: false)
 #figure(table(columns: (auto,) + (1fr,) * 5 + (1.2fr, 1.5fr, 1.1fr), align: (left, right, right, right, right, right, right, right, right),
@@ -538,7 +554,7 @@ median score of the two best by mean score and D20's winner. `search_7`: the run
 `search_1` between the majority judgment and the Condorcet winner of the score comparisons,
 counting each ballot's ranking where its scores tie.
 
-`search_7_1`, `search_7_2` and `search_7_3` were not found but put together by hand: `search_7`
-with other finalists. The first takes `minimax_score` for the Condorcet winner of the score
+`search_7_1`, `search_7_2` and `search_7_3` were put together by hand, before the search had
+finals: `search_7` with other finalists. The first takes `minimax_score` for the Condorcet winner of the score
 comparisons, which it elects where there is one, and someone in a cycle too; the second the
 graduated majority judgment (`gmj`) for the majority judgment; the third both.
