@@ -22,6 +22,14 @@ SEPARATION = 0.08  # and at least this far from each other
 EDGE = 0.04  # hand-made candidates are kept this far from the walls
 WALL = 0.1  # a configuration is left out of the sets where a candidate is nearer a wall than this
 STRIP = 0.05  # or nearer than this to the strip along the walls a geometric diagram leaves empty
+# of the voters' own powers of their score ballots, the standard deviation of ln p (score.lognormal_powers); 0: one
+# power for all. Of the process: yee-search --power-width sets it, and pool.Workers those of the workers
+POWER_WIDTH = 0.0
+
+
+def voters() -> str:
+    """What sets the voters of this process apart in the names of kept results: "" with one power for all."""
+    return f"-width{POWER_WIDTH:g}" if POWER_WIDTH else ""
 
 
 @dataclass(frozen=True)
@@ -38,7 +46,7 @@ class Config:
 
     @property
     def model(self) -> Model:
-        return Model("beta", self.deviation, SPREAD)
+        return Model("beta", self.deviation, SPREAD, power_width=POWER_WIDTH)
 
     @property
     def n_candidates(self) -> int:

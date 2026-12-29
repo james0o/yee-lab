@@ -6,7 +6,7 @@ import pytest
 from yeelab.build import CoarseTrim, Highest, Tally, Unbeaten
 from yeelab.build.methods import METHODS
 
-from yeesearch import grammar
+from yeesearch import configs, grammar
 from yeesearch.complexity import complexity
 from yeesearch.conditional import (BLOCK, COSTS, Chains, Conditions, SamePairs, Search, Space, block, combined,
                                    distinct, joins, simple)
@@ -31,6 +31,19 @@ def store(tmp_path_factory):
     for k in range(COUNT):
         store.add(k, sources, config_maps("train", k, GRID, sources, measures=True))
     return store
+
+
+def test_the_workers_have_the_voters_of_the_process_that_starts_them(store, tmp_path, monkeypatch):
+    """Voters with powers of their own (yee-search --power-width): their maps are kept apart
+    from the others, and are those that this process finds for them."""
+    others = MapStore.of(tmp_path, "train", GRID).path
+    monkeypatch.setattr(configs, "POWER_WIDTH", 0.4)
+    path = MapStore.of(tmp_path, "train", GRID).path
+    own = MapStore(path, "train", GRID, count=1)
+    own.compute([MJ, SCORE], workers=1, log=lambda text: None)
+    maps = own.stacked([MJ, SCORE])[0][:, :, 0]
+    np.testing.assert_array_equal(maps, config_maps("train", 0, GRID, [MJ, SCORE], measures=False)["maps"])
+    assert path != others and (maps != store.stacked([MJ, SCORE])[0][:, :, 0]).any()
 
 
 @pytest.fixture(scope="module")

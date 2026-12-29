@@ -12,6 +12,17 @@ app = typer.Typer(no_args_is_help=True, add_completion=False, context_settings={
 console = Console()
 
 
+@app.callback()
+def main(power_width: float = typer.Option(0.0, min=0.0, help="every voter has a power of their own for their score "
+                                                              "ballots, lognormal around the ballot's: the standard "
+                                                              "deviation of its logarithm (0: one power for all); give "
+                                                              "it again to continue a run")):
+    """Searches for voting methods whose Yee diagrams are near Voronoi's."""
+    from yeesearch import configs
+
+    configs.POWER_WIDTH = power_width
+
+
 @app.command()
 def gp(out: Path = typer.Option(..., help="directory of the run; an existing one is continued"),
        hours: float = typer.Option(10.0, help="how long to run"),

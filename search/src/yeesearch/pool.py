@@ -19,6 +19,7 @@ import yeelab.build
 import yeelab.threads
 from yeelab.build.blocks import CombinedCondition, Threshold, WinnerComparison
 
+from yeesearch import configs
 from yeesearch.configs import SETS
 from yeesearch.evaluate import SHARE, Batch, Prepared, errors, objective, warm
 
@@ -46,12 +47,14 @@ class _Inline:
         return map(fn, *iterables)
 
 
-def _start_worker(prepared: tuple[tuple[str, int], ...] = ()):
-    """One thread per worker for yeelab's kernels, the workers being the parallelism, and
-    the configurations of the sets on their grids `prepared` ready before the first method:
-    preparing the training set takes tens of seconds, which must not count against the
-    time limit of a method (a worker killed for it would prepare again, and run over again)."""
+def _start_worker(prepared: tuple[tuple[str, int], ...] = (), power_width: float = 0.0):
+    """One thread per worker for yeelab's kernels, the workers being the parallelism, the
+    voters of the process that starts them (configs.POWER_WIDTH), and the configurations of
+    the sets on their grids `prepared` ready before the first method: preparing the training
+    set takes tens of seconds, which must not count against the time limit of a method (a
+    worker killed for it would prepare again, and run over again)."""
     yeelab.threads.pool = _Inline()
+    configs.POWER_WIDTH = power_width
     for set_name, size in prepared:
         warm(prepare(set_name, size))
 
@@ -161,7 +164,8 @@ class Workers:
         self.timeout = timeout
         for name in BLAS_THREADS:  # the workers inherit it: one thread each, as for yeelab's kernels
             os.environ[name] = "1"
-        self.pool = ProcessPool(max_workers=workers, initializer=_start_worker, initargs=(tuple(prepared),),
+        self.pool = ProcessPool(max_workers=workers, initializer=_start_worker,
+                                initargs=(tuple(prepared), configs.POWER_WIDTH),
                                 context=multiprocessing.get_context("forkserver"))
 
     def methods(self, sources: list[str], set_name: str, size: int, archive: Archive) -> dict[str, dict]:

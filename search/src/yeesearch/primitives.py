@@ -34,7 +34,7 @@ from yeelab.build.methods import METHODS
 from yeelab.margin import regions
 from yeelab.voting import CYCLE
 
-from yeesearch.configs import SETS
+from yeesearch.configs import SETS, voters
 from yeesearch.evaluate import STATES, Batch, Prepared
 from yeesearch.grammar import RULES, SCORE_BALLOTS, Invalid, Node, build_method, from_block, size
 from yeesearch.pool import Workers, parse
@@ -215,9 +215,10 @@ class MapStore:
 
     @classmethod
     def of(cls, maps: Path, set_name: str, grid: int) -> "MapStore":
-        """That of a set on a grid in the directory `maps`, which every run shares: apart
-        from the maps of before 2026-12-28 there, sincere and of one burial (<set>-<grid>)."""
-        return cls(maps / f"{set_name}-{grid}-states", set_name, grid)
+        """That of a set on a grid in the directory `maps`, which every run shares: those of
+        other voters (configs.voters) apart, and the maps of before 2026-12-28 there, sincere
+        and of one burial (<set>-<grid>)."""
+        return cls(maps / f"{set_name}-{grid}-states{voters()}", set_name, grid)
 
     def missing(self, sources: list[str]) -> dict[int, list[str]]:
         return {k: [source for source in sources if source not in rows] for k, rows in enumerate(self.rows)}

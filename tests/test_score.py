@@ -49,7 +49,7 @@ from itertools import combinations, combinations_with_replacement, product
 
 import numpy as np
 import pytest
-from scipy.special import ndtr
+from scipy.special import ndtr, ndtri
 
 from yeelab import ranking_cells
 from yeelab.margin import shares as shares_module
@@ -702,6 +702,22 @@ def test_the_compiled_d21_ballot_is_the_definition(n, rule, power, votes):
                                votes=votes)[:, 0, 0] for x, y in points])
     np.testing.assert_array_equal(short, levels - 1 - scored(points, CANDIDATES[n], levels, rule, power=power,
                                                              votes=votes))
+
+
+@pytest.mark.parametrize("rule, levels", [(RANGE, 6), (COARSE, 3), (D21, 3)])
+def test_voters_with_powers_of_their_own_mark_the_mean_of_the_ballots_of_the_powers(rule, levels):
+    """Against 101 kinds of voters, each with one power, the quantiles of the lognormal ones:
+    the share of each score in blocks of the rectangles, everywhere. One power for all
+    is not near it."""
+    lines = np.linspace(0, 1, 65)
+
+    def grades(power, width=0.0):
+        table = ballot_table(lines, lines, FIVE, levels, 8, rule, power=power, power_width=width)
+        return tabulate(table, GRADES).reshape(-1, 8, 8, 8, 8).mean(axis=(2, 4))
+
+    kinds = 1.5 * np.exp(0.4 * ndtri((np.arange(101) + 0.5) / 101))
+    mean = np.mean([grades(power) for power in kinds], axis=0)
+    assert np.abs(grades(1.5, 0.4) - mean).max() < 0.01 < 0.1 < np.abs(grades(1.5) - mean).max()
 
 
 @pytest.mark.parametrize("rule", SCALES)

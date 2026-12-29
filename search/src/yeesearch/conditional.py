@@ -68,7 +68,7 @@ from yeelab.build.blocks import CombinedCondition, Threshold, WinnerComparison
 from yeesearch.complexity import NEST, UNIT, WORD, Part, after, complexity, pieces
 from yeesearch.evaluate import (NODE_COST, PIXEL_MEDIAN, SCENARIOS, WEIGHTS, Scorer, elected, objective, trimmed,
                                 weighed)
-from yeesearch import grammar
+from yeesearch import configs, grammar
 from yeesearch.finals import Finals, duels
 from yeesearch.grammar import (COARSE_BALLOTS, COARSE_LEVELS, THRESHOLDS, TIE_WEIGHTS, anchored_library, coarse_leaves,
                                coarse_probes, from_block, plain_leaves)
@@ -1137,11 +1137,12 @@ def summary(out: Path, scores: dict[str, dict], chosen: dict[str, str], validate
 
     base = weighed(scores[repr(METHODS["star_two_round"])]["errors"])
     named = {repr(METHODS[name]): name for name in BASELINES}
-    lines = [f"test set, grid {TEST_SIZE}, pixel median {pixel_median}, burial 30 %", "",
+    powers = f", voters' powers of width {configs.POWER_WIDTH:g}" if configs.POWER_WIDTH else ""
+    lines = [f"test set, grid {TEST_SIZE}, pixel median {pixel_median}, burial 30 %{powers}", "",
              "| method | J test | J − size | sincere | both | answered | better than STR | worse | size "
              "| J validation |",
              "|---|---|---|---|---|---|---|---|---|---|"]
-    table = Table(title=f"test set, grid {TEST_SIZE}, pixel median {pixel_median} (burial: 30 %); "
+    table = Table(title=f"test set, grid {TEST_SIZE}, pixel median {pixel_median} (burial: 30 %{powers}); "
                         "against Star Two Round (STR)")
     for column in ("", "J", "J − size", "sincere", "both", "answered", "better", "worse", "size", "J valid."):
         table.add_column(column, justify="left" if not column else "right")

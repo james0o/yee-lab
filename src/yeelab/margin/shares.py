@@ -77,6 +77,7 @@ class Model:
     deviation: float
     spread: Spread | None = None
     pixels: int = PIXELS
+    power_width: float = 0.0  # of the voters' own powers of their score ballots (score.lognormal_powers)
 
     @cached_property
     def nodes(self) -> int:
@@ -460,7 +461,8 @@ BALLOT_TABLES = 8  # kept: a few MB each; all score shares of a ballot, and both
 def _ballot_table(candidates: bytes, model: Model, levels, rule, delta, mu, kappa, power, votes, by_order):
     lines = _grid_lines(model)
     return score.ballot_table(lines, lines, np.frombuffer(candidates).reshape(-1, 2), levels, GRID_SUB, rule, delta,
-                              mu=mu, kappa=kappa, power=power, votes=votes, by_order=by_order)
+                              mu=mu, kappa=kappa, power=power, votes=votes, by_order=by_order,
+                              power_width=model.power_width)
 
 
 _cached_ballots = lru_cache(maxsize=BALLOT_TABLES)(_ballot_table)

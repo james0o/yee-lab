@@ -154,6 +154,7 @@ from typing import Literal, NamedTuple
 
 import numpy as np
 from numba import njit
+from scipy.special import ndtri
 
 from yeelab import threads
 
@@ -589,14 +590,30 @@ class BallotTable(NamedTuple):
     by_order: bool
 
 
+MIXED = -1  # in the place of the ballot of a corner whose voters mark several
+
+
+@njit(inline="always", error_model="numpy")
+def _corner(x, y, candidates, top, rule, delta, mu, kappa, low, high, votes, r, order, steps, work, back):
+    """The ballot of the voters at (x, y), whose powers are from `low` to `high`: MIXED if
+    those with the two mark different ones. No score rises with the power, so if they mark
+    the same one, all do."""
+    code = _ballot(x, y, candidates, top, rule, delta, mu, kappa, low, votes, r, order, steps, work, back)
+    if low != high and code != _ballot(x, y, candidates, top, rule, delta, mu, kappa, high, votes, r, order,
+                                       steps, work, back):
+        return MIXED
+    return code
+
+
 @njit(cache=True, nogil=True, error_model="numpy")
-def _table_rows(xs, ys, candidates, top, rule, delta, mu, kappa, power, votes, sub, by_order, start, stop):
+def _table_rows(xs, ys, candidates, top, rule, delta, mu, kappa, powers, votes, sub, by_order, start, stop):
     """The ballot table of the cells [xs[i], xs[i + 1]] with start <= i < stop: the
     number of distinct ballots of every cell (rows, Y), and their codes, orders and
     weights, cell after cell. A cell holds one ballot if its four corners have the same
     one, and with by_order also the same order of distance: the bisectors are straight,
     so then none crosses it. The others hold the distinct ballots of sub x sub points,
-    each with how often it is there."""
+    each with how often it is there. `powers` (sub * sub,) are those of the points."""
+    low, high = powers.min(), powers.max()
     n, ny = candidates.shape[0], ys.size - 1
     r, order, steps = np.empty(n), np.empty(n, dtype=np.int64), np.empty(n, dtype=np.int64)
     work, back = np.empty((4, max(n, top + 1))), np.empty((n, top + 1), dtype=np.int64)
@@ -609,17 +626,17 @@ def _table_rows(xs, ys, candidates, top, rule, delta, mu, kappa, power, votes, s
     left, right = np.empty(ys.size, dtype=np.int64), np.empty(ys.size, dtype=np.int64)
     left_order, right_order = np.empty(ys.size, dtype=np.int64), np.empty(ys.size, dtype=np.int64)
     for j in range(ys.size):
-        left[j] = _ballot(xs[start], ys[j], candidates, top, rule, delta, mu, kappa, power, votes, r, order,
+        left[j] = _corner(xs[start], ys[j], candidates, top, rule, delta, mu, kappa, low, high, votes, r, order,
                           steps, work, back)
         left_order[j] = _order_code(r, order) if by_order else 0
     for i in range(start, stop):
         for j in range(ys.size):
-            right[j] = _ballot(xs[i + 1], ys[j], candidates, top, rule, delta, mu, kappa, power, votes,
+            right[j] = _corner(xs[i + 1], ys[j], candidates, top, rule, delta, mu, kappa, low, high, votes,
                                r, order, steps, work, back)
             right_order[j] = _order_code(r, order) if by_order else 0
         for j in range(ny):
             code, ranked = left[j], left_order[j]
-            whole = code == left[j + 1] and code == right[j] and code == right[j + 1]
+            whole = code != MIXED and code == left[j + 1] and code == right[j] and code == right[j + 1]
             if whole and by_order:
                 whole = ranked == left_order[j + 1] and ranked == right_order[j] and ranked == right_order[j + 1]
             if whole:
@@ -630,8 +647,8 @@ def _table_rows(xs, ys, candidates, top, rule, delta, mu, kappa, power, votes, s
                     x = xs[i] + (a + 0.5) / sub * (xs[i + 1] - xs[i])
                     for b in range(sub):
                         y = ys[j] + (b + 0.5) / sub * (ys[j + 1] - ys[j])
-                        code = _ballot(x, y, candidates, top, rule, delta, mu, kappa, power, votes, r, order,
-                                       steps, work, back)
+                        code = _ballot(x, y, candidates, top, rule, delta, mu, kappa, powers[a * sub + b], votes,
+                                       r, order, steps, work, back)
                         ranked = _order_code(r, order) if by_order else 0
                         k = 0
                         while k < found and (point_codes[k] != code or point_orders[k] != ranked):
@@ -655,17 +672,30 @@ def _table_rows(xs, ys, candidates, top, rule, delta, mu, kappa, power, votes, s
     return kinds, codes[:used], orders[:used], weights[:used]
 
 
+def lognormal_powers(power: float, width: float, sub: int) -> np.ndarray:
+    """The powers (sub * sub,) of the voters at sub x sub points of a rectangle who each have
+    one of their own, lognormal: `power` is the median and `width` the standard deviation of
+    the logarithm (0: `power` for all). They are its evenly spaced quantiles, in an order
+    (a Kronecker sequence) that spreads them over every part of the rectangle."""
+    a, b = np.divmod(np.arange(sub * sub), sub)
+    rank = np.argsort(np.argsort((0.7548776662466927 * a + 0.5698402909980532 * b) % 1))
+    return power * np.exp(width * ndtri((rank + 0.5) / (sub * sub)))
+
+
 def ballot_table(xs, ys, candidates, levels: int, sub: int, rule: Rule = RANGE,
                  delta: float = DELTA, *, mu: float = MU, kappa: float = KAPPA,
-                 power: float = POWER, votes: tuple[int, int, int] = VOTES, by_order: bool = False) -> BallotTable:
+                 power: float = POWER, votes: tuple[int, int, int] = VOTES, by_order: bool = False,
+                 power_width: float = 0.0) -> BallotTable:
     """The distinct ballots of the voters of every rectangle [xs[i], xs[i + 1]] x
     [ys[j], ys[j + 1]], with the part of them that has each, for X + 1 and Y + 1
     increasing grid lines; delta, mu, kappa, power and votes as in scored(). A rectangle
     whose four corners have the same ballot counts as all of that ballot, and with by_order
     only if they also rank the candidates in the same order; the others, which a border
     crosses, hold the ballots of sub x sub points. given() and raised() need by_order:
-    who ranks whom above whom is all they read. Chunks of the rows run in parallel
-    threads."""
+    who ranks whom above whom is all they read. With a `power_width` every voter has a
+    power of their own (lognormal_powers), wherever they are: each of the sub x sub points
+    has another one, and a rectangle counts as all of one ballot only if voters with the
+    least and the greatest of them mark it. Chunks of the rows run in parallel threads."""
     xs = np.ascontiguousarray(xs, dtype=np.float64)
     ys = np.ascontiguousarray(ys, dtype=np.float64)
     candidates = np.ascontiguousarray(candidates, dtype=np.float64)
@@ -674,12 +704,15 @@ def ballot_table(xs, ys, candidates, levels: int, sub: int, rule: Rule = RANGE,
     if not 2 <= levels <= MAX_LEVELS:
         raise ValueError(f"score ballots need 2 to {MAX_LEVELS} levels, got {levels}")
     _check(rule, delta, mu, kappa, power, votes, levels)
+    if not 0 <= power_width < math.inf:
+        raise ValueError(f"power_width must be a number of at least 0, got {power_width!r}")
     votes = tuple(int(v) for v in votes)
+    powers = lognormal_powers(float(power), float(power_width), sub)
     parts = {}
 
     def rows(a, b):
         parts[a] = _table_rows(xs, ys, candidates, levels - 1, RULES.index(rule), float(delta), float(mu),
-                               float(kappa), float(power), votes, sub, by_order, a, b)
+                               float(kappa), powers, votes, sub, by_order, a, b)
 
     threads.in_chunks(rows, len(xs) - 1, ROWS)
     chunks = [parts[a] for a in sorted(parts)]

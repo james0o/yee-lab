@@ -16,7 +16,7 @@ from scipy.stats import spearmanr
 
 from yeelab.build.methods import METHODS
 
-from yeesearch.configs import SETS
+from yeesearch.configs import SETS, voters
 from yeesearch.evaluate import NODE_COST, PIXEL_MEDIAN, SCENARIOS, SCORER, SHARE, TRIM, WEIGHTS, objective
 from yeesearch.pool import Archive, Workers, append_jsonl, parse, read_jsonl, synced
 
@@ -50,16 +50,16 @@ def run_report(run: Path | None, top: int = 20, size: int = TEST_SIZE, workers: 
     """Scores the best methods of the run (none for None) and the methods of
     yeelab.build.methods on a set, writes report.json into the run and prints a table.
     What a method scores on a configuration is cached in cache_dir/<set>-<size>-<SCORER>.jsonl
-    for all runs, so the known methods are scored once and a stopped report goes on.
-    `found`: the methods to score instead of the run's hall of fame, `names` {source:
-    name} of them."""
+    (other voters apart: configs.voters) for all runs, so the known methods are scored once
+    and a stopped report goes on. `found`: the methods to score instead of the run's hall of
+    fame, `names` {source: name} of them."""
     if found is None:
         found = best_found(run, top) if run is not None else []
     names = {repr(method): name for name, method in METHODS.items()} | (names or {})
     sources = list(dict.fromkeys(found + list(names)))
     configs = SETS[set_name]()
     cache_dir.mkdir(parents=True, exist_ok=True)
-    cache = _Cache(cache_dir / f"{set_name}-{size}-{SCORER}.jsonl")
+    cache = _Cache(cache_dir / f"{set_name}-{size}-{SCORER}{voters()}.jsonl")
     todo = {index: [source for source in sources if (config.name, source) not in cache.results]
             for index, config in enumerate(configs)}
     console.print(f"{sum(map(len, todo.values()))} of {len(sources) * len(configs)} scores to compute")
