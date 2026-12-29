@@ -71,6 +71,20 @@ voters, as the web UI starts ("Point in diagram is $p = arg min_q E||V - q||$"):
 winners are those of the voters of the grid, only placed elsewhere, and near the walls the
 diagram leaves a strip empty (docs/math.pdf, the geometric diagram).
 
+== Voters with powers of their own <sec-width>
+
+A score ballot gives a candidate $t^p$ of the top score, rounded, $t$ the part of the way
+from the farthest candidate to the closest, and $p = 1.5$ for every voter unless told
+otherwise. Real voters differ: the $p$ that fits a voter's scores of half of the candidates
+goes with that of the other half (rank correlation 0.30 to 0.53 on seven kinds of ballots
+of Voter Autrement 2017 and 2022). With `yee-search --power-width` $w$ every voter has a $p$ of their own,
+$ ln p tilde N(ln 1.5, w^2), $
+wherever they are in the plane. $w = 0.4$ fits the seven kinds together best, $0.35$ the
+five online ones and $0.55$ the two of a representative sample. Each of the 64 points that
+sample a rectangle of the voter grid takes another quantile of $p$, which is within 0.00002
+of 151 kinds of voters in the mean error of a method; five kinds with unequal parts
+(Gauss–Hermite nodes) were off by up to 0.0018.
+
 == Burial <sec-burial>
 
 A burying voter ranks the one of two frontrunners they like less last and gives it 0 on a
