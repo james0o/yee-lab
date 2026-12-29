@@ -530,6 +530,17 @@ better: its $J$ is 0.01020 on the test set and 0.00921 on 229 new configurations
 next best final 0.01027 and 0.00930, and of the best Conditional 0.01036 and 0.00949, both of
 them larger methods.
 
+That is with one power for every voter. With powers of their own (@sec-width) the search was
+run again at the widths 0.3 and 0.4, and both times the same method is the best on the test
+set: `minimax_score` where Borda among its three best agrees, else the majority judgment
+among its two best. On the new configurations it does not keep that lead. Over both sets
+its $J$ is 0.00964 and 0.00970 at the two widths, that of `minimax_score`, much the
+simplest, 0.00956 and 0.00969, and that of `search_7_3` 0.00967 and 0.00983 (with one
+power 0.00965, against 0.00986 of `minimax_score`): a tie, the 95 % interval of every difference
+between them holding 0. `star` stays 0.0027 or more behind all three, and the judgments by the median gain
+the most: from one power to the width 0.4, `mj` goes from 0.0237 to 0.0206 and `gmj` from
+0.0208 to 0.0189.
+
 #let shown = data.scores.pairs().sorted(key: p => p.at(1).J)
 #show table.cell.where(y: 0): set par(justify: false)
 #figure(table(columns: (auto,) + (1fr,) * 5 + (1.2fr, 1.5fr, 1.1fr), align: (left, right, right, right, right, right, right, right, right),
