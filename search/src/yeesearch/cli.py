@@ -13,14 +13,16 @@ console = Console()
 
 
 @app.callback()
-def main(power_width: float = typer.Option(0.0, min=0.0, help="every voter has a power of their own for their score "
-                                                              "ballots, lognormal around the ballot's: the standard "
-                                                              "deviation of its logarithm (0: one power for all); give "
-                                                              "it again to continue a run")):
+def main(power_width: float | None = typer.Option(None, min=0.0, help="every voter has a power of their own for their "
+                                                                      "score ballots, lognormal around the ballot's: the "
+                                                                      "standard deviation of its logarithm (default 0.3; "
+                                                                      "0: one power for all); give it again to continue "
+                                                                      "a run")):
     """Searches for voting methods whose Yee diagrams are near Voronoi's."""
     from yeesearch import configs
 
-    configs.POWER_WIDTH = power_width
+    if power_width is not None:
+        configs.POWER_WIDTH = power_width
 
 
 @app.command()

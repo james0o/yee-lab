@@ -29,7 +29,7 @@ from rich.console import Console
 from yeelab.build import BordaCount, Conditional, Highest, Margins, Pairwise, Tally, Unbeaten
 from yeelab.build.methods import METHODS
 
-from yeesearch import grammar
+from yeesearch import configs, grammar
 from yeesearch.complexity import complexity
 from yeesearch.evaluate import SCENARIOS
 from yeesearch.grammar import RULES, Invalid, Node, build_method, from_block, positions, put, random_tree, replaced
@@ -165,8 +165,8 @@ def run(out: Path, hours: float, population: int = 1000, workers: int = 4, seed:
     or after a power cut (resume.sh), starts from the best methods it has scored and does
     not score any of them again: what it has written is on the disk after every
     generation. One run at a time works in a directory (lock), and none goes on with the
-    methods of a run whose J was another, of other scenarios or another complexity: the two
-    do not compare. `seed_from`:
+    methods of a run whose J was another, of other scenarios, another complexity or other
+    voters (voters.json: the width of their powers): the two do not compare. `seed_from`:
     see seeds()."""
     out.mkdir(parents=True, exist_ok=True)
     seconds = (until - datetime.now()).total_seconds() if until is not None else 3600 * hours
@@ -188,6 +188,12 @@ def run(out: Path, hours: float, population: int = 1000, workers: int = 4, seed:
     if any(abs(entry["size"] - complexity(parse(entry["method"]))) > 0.01 for entry in _hall(archive)):
         raise SystemExit(f"the methods in {out} were scored by another J, of another complexity: "
                          "start a new run in another directory")
+    voters = out / "voters.json"
+    width = json.loads(voters.read_text())["power_width"] if voters.exists() else 0.0  # older runs: one power for all
+    if archive.results and width != configs.POWER_WIDTH:
+        raise SystemExit(f"the methods in {out} were scored by another J, of other voters: go on with "
+                         f"--power-width {width:g}, or start a new run in another directory")
+    voters.write_text(json.dumps({"power_width": configs.POWER_WIDTH}))
     workers_ = Workers(workers, timeout, prepared=(("train", TRAIN_SIZE), ("validation", VALIDATION_SIZE)))
     progress = append_jsonl(out / "generations.jsonl")
     stopped = False

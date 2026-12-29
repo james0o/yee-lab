@@ -22,9 +22,10 @@ SEPARATION = 0.08  # and at least this far from each other
 EDGE = 0.04  # hand-made candidates are kept this far from the walls
 WALL = 0.1  # a configuration is left out of the sets where a candidate is nearer a wall than this
 STRIP = 0.05  # or nearer than this to the strip along the walls a geometric diagram leaves empty
-# of the voters' own powers of their score ballots, the standard deviation of ln p (score.lognormal_powers); 0: one
-# power for all. Of the process: yee-search --power-width sets it, and pool.Workers those of the workers
-POWER_WIDTH = 0.0
+# of the voters' own powers of their score ballots, the standard deviation of ln p (score.lognormal_powers), as real
+# ballots have it (docs/search.pdf); 0: one power for all. Of the process: yee-search --power-width sets it, and
+# pool.Workers those of the workers
+POWER_WIDTH = 0.3
 
 
 def voters() -> str:

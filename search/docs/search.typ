@@ -74,16 +74,24 @@ diagram leaves a strip empty (docs/math.pdf, the geometric diagram).
 == Voters with powers of their own <sec-width>
 
 A score ballot gives a candidate $t^p$ of the top score, rounded, $t$ the part of the way
-from the farthest candidate to the closest, and $p = 1.5$ for every voter unless told
-otherwise. Real voters differ: the $p$ that fits a voter's scores of half of the candidates
-goes with that of the other half (rank correlation 0.30 to 0.53 on seven kinds of ballots
-of Voter Autrement 2017 and 2022). With `yee-search --power-width` $w$ every voter has a $p$ of their own,
+from the farthest candidate to the closest. Real voters differ in $p$: those of Voter
+Autrement 2017 and 2022 who filled two ballots have much the same $p$ on both. So every voter
+has a $p$ of their own,
 $ ln p tilde N(ln 1.5, w^2), $
-wherever they are in the plane. $w = 0.4$ fits the seven kinds together best, $0.35$ the
-five online ones and $0.55$ the two of a representative sample. Each of the 64 points that
-sample a rectangle of the voter grid takes another quantile of $p$, which is within 0.00002
-of 151 kinds of voters in the mean error of a method; five kinds with unequal parts
-(Gauss–Hermite nodes) were off by up to 0.0018.
+wherever they are in the plane, with $w = 0.3$ unless told otherwise (`yee-search
+--power-width`; 0 is one power for all, as in the runs of before 2026-12-29): two thirds of the
+voters have a $p$ between 1.1 and 2.0.
+
+Fitted to seven kinds of ballots as if the opinions behind them, from 0 to 100, were exact, $w$ is
+0.40. That is too much: an error in a voter's lowest or highest opinion, the ends of the way,
+moves all their other candidates alike, which looks like another $p$. Artificial voters who all
+have one $p$, their opinions as inexact as the real ones, give a width of 0.05 to 0.28.
+Corrected for that $w$ is 0.35 over the seven kinds (0.31 online, 0.44 in a representative
+sample), and about 0.3 from the voters with two ballots. The lower is taken, as how each voter uses the
+scale of the opinions is still in it.
+
+Each of the 64 points that sample a rectangle of the voter grid takes another quantile of
+$p$, which is within 0.00002 of 151 kinds of voters in the mean error of a method.
 
 == Burial <sec-burial>
 
@@ -519,27 +527,24 @@ A run of the search of Conditionals writes `library.json`, `train.json`,
 `evals.jsonl`, `validation.jsonl`, `generations.jsonl`, `hall.json` and the report.
 `night.sh` keeps the computer from sleeping while it runs, but not with the lid closed in
 KDE. Each GP worker holds about 1.2 GB of voters and remembered subtrees. A run is
-not continued where its methods were scored in other scenarios or with another complexity,
-as those of before 2026-12-28 were: its $J$ does not compare with that of the methods it
-would add.
+not continued where its methods were scored in other scenarios, with another complexity
+(before 2026-12-28) or with voters of other powers (@sec-width): its $J$ does not compare with
+that of the methods it would add.
 
 = The methods found <ch-results>
 
-The full search finds `search_7_3` by itself, among 3.0 million finals (@sec-finals), and nothing
-better: its $J$ is 0.01020 on the test set and 0.00921 on 229 new configurations, that of the
-next best final 0.01027 and 0.00930, and of the best Conditional 0.01036 and 0.00949, both of
-them larger methods.
+The full search was run with powers of the widths 0.3 and 0.4 (@sec-width), and both times
+the same method is the best on the test set: `minimax_score` where Borda among its three best
+agrees, else the majority judgment among its two best. On 229 new configurations it does not
+keep that lead. Over both sets, at the width 0.3, its $J$ is 0.00964, that of `minimax_score`,
+much the simplest, 0.00956, and that of `search_7_3` 0.00967 (0.00970, 0.00969 and 0.00983 at
+0.4): a tie, the 95 % interval of every difference between them holding 0. `star` is 0.0029
+to 0.0030 behind them (0.0027 to 0.0029 at 0.4).
 
-That is with one power for every voter. With powers of their own (@sec-width) the search was
-run again at the widths 0.3 and 0.4, and both times the same method is the best on the test
-set: `minimax_score` where Borda among its three best agrees, else the majority judgment
-among its two best. On the new configurations it does not keep that lead. Over both sets
-its $J$ is 0.00964 and 0.00970 at the two widths, that of `minimax_score`, much the
-simplest, 0.00956 and 0.00969, and that of `search_7_3` 0.00967 and 0.00983 (with one
-power 0.00965, against 0.00986 of `minimax_score`): a tie, the 95 % interval of every difference
-between them holding 0. `star` stays 0.0027 or more behind all three, and the judgments by the median gain
-the most: from one power to the width 0.4, `mj` goes from 0.0237 to 0.0206 and `gmj` from
-0.0208 to 0.0189.
+With one power for every voter the search finds `search_7_3` by itself, among 3.0 million finals
+(@sec-finals), and nothing better, but its lead is a tie too: 0.00965 over both sets, against 0.00986 of
+`minimax_score`. The powers of their own help the judgments by the median the most: at the
+width 0.3 the $J$ of `mj` is 0.0215 instead of 0.0237 and that of `gmj` 0.0193 instead of 0.0208.
 
 #let shown = data.scores.pairs().sorted(key: p => p.at(1).J)
 #show table.cell.where(y: 0): set par(justify: false)
@@ -550,7 +555,8 @@ the most: from one power to the width 0.4, `mj` goes from 0.0237 to 0.0206 and `
     (raw(name), [#num(s.J)], [#num(s.raw)], [#num(s.sincere)], [#num(s.both_first)], [#num(s.both_score)],
      [#num(s.answered)], [#pct(s.better) / #pct(s.worse)], [#num(s.size, digits: 1)])
   }),
-  caption: [The methods of the web UI's rows on the test set (230 configurations, grid 32): the
+  caption: [The methods of the web UI's rows on the test set (230 configurations, grid 32), the
+    voters' powers of the width 0.3 (@sec-width): the
     errors in the scenarios (@sec-burial) are the means over the configurations $J$ keeps.])
 
 Three of them, as `yeelab.build.methods` writes them (`nanson`, `d20`, `mj`, `M` and

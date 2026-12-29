@@ -47,7 +47,7 @@ class _Inline:
         return map(fn, *iterables)
 
 
-def _start_worker(prepared: tuple[tuple[str, int], ...] = (), power_width: float = 0.0):
+def _start_worker(prepared: tuple[tuple[str, int], ...], power_width: float):
     """One thread per worker for yeelab's kernels, the workers being the parallelism, the
     voters of the process that starts them (configs.POWER_WIDTH), and the configurations of
     the sets on their grids `prepared` ready before the first method: preparing the training

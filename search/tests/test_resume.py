@@ -11,8 +11,9 @@ import typer
 
 from yeesearch import gp
 from yeesearch.cli import _time
+from yeesearch.complexity import complexity
 from yeesearch.evaluate import SCENARIOS
-from yeesearch.pool import Archive, append_jsonl, read_jsonl
+from yeesearch.pool import Archive, append_jsonl, parse, read_jsonl
 
 
 def test_a_line_cut_off_is_left_out_and_the_next_one_starts_anew(tmp_path):
@@ -37,10 +38,13 @@ def test_one_run_at_a_time_in_a_directory(tmp_path):
 
 
 def test_a_run_scored_by_another_J_is_not_continued(tmp_path):
-    entry = {"method": "Highest(Tally(Plurality()))", "J": 0.001, "size": 2}
-    for errors, reason in (dict.fromkeys(("sincere", "poll"), [0.1]), "other scenarios"), (  # and blocks counted:
-            dict.fromkeys(SCENARIOS, [0.1]), "another complexity"):
-        (tmp_path / "evals.jsonl").write_text(json.dumps(entry | {"errors": errors}) + "\n")
+    method, now = "Highest(Tally(Plurality()))", dict.fromkeys(SCENARIOS, [0.1])
+    size = complexity(parse(method))
+    for errors, counted, reason in (  # the second counted blocks, the third had one power for all the voters
+            (dict.fromkeys(("sincere", "poll"), [0.1]), size, "other scenarios"), (now, 2, "another complexity"),
+            (now, size, "other voters")):
+        entry = {"method": method, "J": 0.001, "size": counted, "errors": errors}
+        (tmp_path / "evals.jsonl").write_text(json.dumps(entry) + "\n")
         with pytest.raises(SystemExit, match=f"another J, of {reason}"):
             gp.run(tmp_path, hours=1)
 
