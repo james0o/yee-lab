@@ -8540,7 +8540,9 @@
   "search_7_1": "Unbeaten(ScoreComparisons(Score(6, power=1.5), tie_weight=1.0), among=Highest(Tally(Score(6, power=1.5), statistic=\"median\")) | Highest(Weakest(ScoreComparisons(Score(6, power=1.5)))))",
   "search_7_2": "Unbeaten(ScoreComparisons(Score(6, power=1.5), tie_weight=1.0), among=Highest(Tally(Score(6, power=1.5), statistic=\"graduated\")) | Unbeaten(ScoreComparisons(Score(6, power=1.5))))",
   "search_7_3": "Unbeaten(ScoreComparisons(Score(6, power=1.5), tie_weight=1.0), among=Highest(Tally(Score(6, power=1.5), statistic=\"graduated\")) | Highest(Weakest(ScoreComparisons(Score(6, power=1.5)))))",
-  "search_8": "Conditional((Highest(Tally(AntiPlurality()), among=Highest(Tally(Plurality()), n=2)) == Highest(Tally(AntiPlurality()), among=Highest(Weakest(ScoreComparisons(Score(6, power=1.5))), n=3))), when_true=Highest(Tally(AntiPlurality()), among=Highest(Tally(Plurality()), n=2)), when_false=Unbeaten(ScoreComparisons(Score(6, power=1.5)), among=Highest(Tally(Score(6, power=1.5), statistic=\"median\"), among=Highest(Tally(Score(6, power=1.5)), n=2)) | Eliminate(Tally(AntiPlurality()), how=\"min\")))"
+  "search_8": "Conditional((Highest(Tally(AntiPlurality()), among=Highest(Tally(Plurality()), n=2)) == Highest(Tally(AntiPlurality()), among=Highest(Weakest(ScoreComparisons(Score(6, power=1.5))), n=3))), when_true=Highest(Tally(AntiPlurality()), among=Highest(Tally(Plurality()), n=2)), when_false=Unbeaten(ScoreComparisons(Score(6, power=1.5)), among=Highest(Tally(Score(6, power=1.5), statistic=\"median\"), among=Highest(Tally(Score(6, power=1.5)), n=2)) | Eliminate(Tally(AntiPlurality()), how=\"min\")))",
+  "search_9": "Conditional((Highest(Weakest(ScoreComparisons(Score(6, power=1.5)))) == Highest(Tally(BordaCount()), among=Highest(Weakest(ScoreComparisons(Score(6, power=1.5))), n=3))), when_true=Highest(Weakest(ScoreComparisons(Score(6, power=1.5)))), when_false=Highest(Tally(Score(6, power=1.5), statistic=\"median\"), among=Highest(Weakest(ScoreComparisons(Score(6, power=1.5))), n=2)))",
+  "search_10": "Conditional((Highest(Tally(Score(6, power=1.5), statistic=\"median\")) == Highest(Tally(BordaCount()), among=Highest(Weakest(ScoreComparisons(Score(6, power=1.5))), n=3))), when_true=Highest(Tally(Score(6, power=1.5), statistic=\"median\")), when_false=Highest(Weakest(ScoreComparisons(Score(6, power=1.5)))))"
  },
  "scores": {
   "star": {
@@ -8751,6 +8753,28 @@
    "size": 17.18,
    "better": 0.6347826086956522,
    "worse": 0.33043478260869563
+  },
+  "search_9": {
+   "sincere": 0.005803067307692308,
+   "both_first": 0.011589124999999997,
+   "both_score": 0.016515855769230765,
+   "answered": 0.007144865384615383,
+   "J": 0.010264140512815203,
+   "raw": 0.009000140512815204,
+   "size": 12.64,
+   "better": 0.8217391304347826,
+   "worse": 0.13478260869565217
+  },
+  "search_10": {
+   "sincere": 0.005586427884615385,
+   "both_first": 0.012088807692307692,
+   "both_score": 0.01716308653846154,
+   "answered": 0.007151610576923076,
+   "J": 0.010276319145857355,
+   "raw": 0.009121319145857355,
+   "size": 11.55,
+   "better": 0.8260869565217391,
+   "worse": 0.12608695652173912
   }
  }
 }

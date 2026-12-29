@@ -112,7 +112,7 @@ search_3 = Unbeaten(ScoreComparisons(score_ballot), among=condorcet | dac)
 # the higher mean score of DAC's winner and the Condorcet winner of the score comparisons
 search_4 = Highest(Tally(score_ballot), among=dac | Unbeaten(ScoreComparisons(score_ballot)))
 FOUND = ("search_1", "search_2", "search_3", "search_4", "search_5", "search_6",  # those from 5 on are below d20
-         "search_7", "search_7_1", "search_7_2", "search_7_3", "search_8")
+         "search_7", "search_7_1", "search_7_2", "search_7_3", "search_8", "search_9", "search_10")
 
 star_two_round = Unbeaten(ScoreComparisons(score_ballot), among= score | two_round)
 finalists = Conditional(
@@ -179,6 +179,19 @@ search_8 = Conditional(
                         among=Highest(Tally(score_ballot, statistic="median"), among=Highest(Tally(score_ballot), n=2))
                         | Eliminate(Tally(AntiPlurality()), how="min")),
 )
+# found by the searches of 2026-12-29 with voters' own powers (search/, yee-search conditional,
+# powers of the widths 0.3 and 0.4), a tie with minimax_score by J and ahead of it by the error
+# alone. search_9, the best on the test set at both widths: score minimax where the highest
+# Borda score of its three best agrees, else the higher median score of its two best.
+# search_10: majority judgment where the same Borda winner agrees, else score minimax
+borda_of_3 = Highest(Tally(BordaCount()), among=Highest(Weakest(ScoreComparisons(score_ballot)), n=3))
+search_9 = Conditional(
+    WinnerComparison(minimax_score, borda_of_3, equal=True),
+    when_true=minimax_score,
+    when_false=Highest(Tally(score_ballot, statistic="median"),
+                       among=Highest(Weakest(ScoreComparisons(score_ballot)), n=2)),
+)
+search_10 = Conditional(WinnerComparison(mj, borda_of_3, equal=True), when_true=mj, when_false=minimax_score)
 
 
 sun_two_round = Unbeaten(ScoreComparisons(score_ballot), among = finalists)

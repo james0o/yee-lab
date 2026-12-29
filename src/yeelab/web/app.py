@@ -431,6 +431,12 @@ METHOD_INFO = {
     "search_7_3": {"label": "Search 7.3", "description": "Search 7 with both other finalists: a runoff "
                    "between the winners of Graduated MJ and Score minimax, where voters who gave both the "
                    "same score count by their ranking. Put together by hand."},
+    "search_9": {"label": "Search 9", "description": "The Score minimax winner, where the highest Borda "
+                 "score of the three best by Score minimax is the same candidate; elsewhere the Majority "
+                 "judgment winner of the two best by Score minimax."},
+    "search_10": {"label": "Search 10", "description": "The Majority judgment winner, where the highest Borda "
+                  "score of the three best by Score minimax is the same candidate; elsewhere the Score "
+                  "minimax winner."},
     "voronoi": {"label": "Voronoi", "description": "The nearest candidate to the pixel, without "
                 "voters: what the ranked methods draw when all voters are at their pixel. With "
                 "pixels at geometric medians it is drawn only where the voters above have one, "

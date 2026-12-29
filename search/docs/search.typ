@@ -534,12 +534,20 @@ that of the methods it would add.
 = The methods found <ch-results>
 
 The full search was run with powers of the widths 0.3 and 0.4 (@sec-width), and both times
-the same method is the best on the test set: `minimax_score` where Borda among its three best
-agrees, else the majority judgment among its two best. On 229 new configurations it does not
-keep that lead. Over both sets, at the width 0.3, its $J$ is 0.00964, that of `minimax_score`,
-much the simplest, 0.00956, and that of `search_7_3` 0.00967 (0.00970, 0.00969 and 0.00983 at
-0.4): a tie, the 95 % interval of every difference between them holding 0. `star` is 0.0029
-to 0.0030 behind them (0.0027 to 0.0029 at 0.4).
+the same method is the best on the test set, `search_9`: `minimax_score` where Borda among its
+three best agrees, else the majority judgment among its two best. On 229 new configurations it
+does not keep that lead. Over both sets, at the width 0.3, its $J$ is 0.00964, that of
+`minimax_score`, much the simplest, 0.00956, and that of `search_7_3` 0.00967 (0.00970, 0.00969
+and 0.00983 at 0.4): a tie, the 95 % interval of every difference between them holding 0.
+`search_10`, the majority judgment where the same Borda winner agrees, else `minimax_score`, is
+level with them (0.00956 and 0.00968), but was picked with the new configurations in sight.
+`star` is 0.0029 to 0.0030 behind (0.0027 to 0.0029 at 0.4).
+
+`minimax_score` is that good because equal scores abstain. Minimax on the rankings, which it is where
+the ranking counts at equal scores (`tie_weight=1`), errs as little with sincere voters (0.0061
+against 0.0064), but twice as much where both camps bury against the two highest mean scores (0.0331 against 0.0159): a
+voter who buries gives a frontrunner 0, and the candidates that they gave 0 anyway gain nothing
+by it, where on a ranking all of them do.
 
 With one power for every voter the search finds `search_7_3` by itself, among 3.0 million finals
 (@sec-finals), and nothing better, but its lead is a tie too: 0.00965 over both sets, against 0.00986 of
