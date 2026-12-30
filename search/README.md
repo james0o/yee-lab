@@ -23,7 +23,8 @@ uv run yee-search --power-width 0 conditional --out runs/one   # the same with o
 ```
 
 What is scored, on which configurations and how the searches work: `docs/search.pdf`
-(`typst compile docs/search.typ`, its data from `uv run python docs/data.py <maps>`).
+(`typst compile docs/search.typ`, its data from `uv run python docs/data.py <maps>` and
+`docs/burial.py`).
 
 A run directory holds `evals.jsonl` (every method scored on the training set),
 `validation.jsonl`, `generations.jsonl`, `hall.json` and the report.

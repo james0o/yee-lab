@@ -10,6 +10,7 @@
 #show raw.where(block: true): set text(size: 7.5pt)
 
 #let data = json("data.json")
+#let burial = json("burial.json")
 #let num(x, digits: 4) = {
   let s = str(calc.round(x, digits: digits))
   if not s.contains(".") { s += "." }
@@ -597,3 +598,59 @@ counting each ballot's ranking where its scores tie.
 finals: `search_7` with other finalists. The first takes `minimax_score` for the Condorcet winner of the score
 comparisons, which it elects where there is one, and someone in a cycle too; the second the
 graduated majority judgment (`gmj`) for the majority judgment; the third both.
+
+== By the share of burying voters <sec-share>
+
+The search has 30 % of the voters burying, but how many would is not known either. @fig-share has the
+methods where 0 to 100 % do, @tab-share those at 40 %. With fewer than 30 % `search_10` leads, at
+30 % it, `search_9`, `minimax_score` and `search_11` are level, and with more `search_11` leads at every share.
+
+`search_11` is the best of the full search with 40 % burying (`evaluate.SHARE`), one of its finals
+(@sec-finals): a runoff on the scores between the winner of the graduated majority judgment and that of
+`d20`, the candidate the most voters have among their two best. Almost all it gains is where both
+camps bury. The test set picked it, but on the 229 new configurations too its $J$ at 40 % is 0.0112
+against 0.0123 of `minimax_score`, and 0.0081 against 0.0069 at 20 %.
+
+Burial does not move FPTP, and up to 40 % IRV, the two-round system, `gmj` and `mj` little, but their
+errors are large without it. `minimax`, on the rankings, is among the best where no one buries
+and loses the most by burial after `borda`.
+
+#let line-colours = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647").map(rgb)
+#let drawn = ("search_11", "minimax_score", "star", "gmj", "score", "minimax", "irv", "borda")
+#let share-plot(key, title, width: 4.55cm, height: 5.4cm) = {
+  let (low, high) = (5, 1000)
+  let y(v) = height * (1 - calc.ln(v / low) / calc.ln(high / low))
+  let grey = text.with(7pt, fill: luma(90))
+  box(width: width + 0.8cm, height: height + 1.1cm, inset: (left: 0.7cm, top: 0.55cm), {
+    place(dy: -0.55cm, text(8.5pt, title))
+    for v in (5, 10, 20, 50, 100, 200, 500, 1000) {
+      place(line(start: (0pt, y(v)), end: (width, y(v)), stroke: 0.4pt + luma(if v == low { 130 } else { 220 })))
+      place(dx: -0.8cm, dy: y(v) - 2.5pt, box(width: 0.7cm, align(right, grey[#v])))
+    }
+    for share in (0, 0.2, 0.4, 0.6, 0.8, 1) {
+      place(dx: share * width - 0.5cm, dy: height + 4pt, box(width: 1cm, align(center, grey(pct(share)))))
+    }
+    for (name, colour) in drawn.zip(line-colours).rev() {
+      let points = burial.shares.zip(burial.methods.at(name).at(key)).map(((share, e)) => (share * width, y(1000 * e)))
+      place(curve(stroke: (paint: colour, thickness: if name == drawn.first() { 1.8pt } else { 1pt }, join: "round"),
+        curve.move(points.first()), ..points.slice(1).map(point => curve.line(point))))
+    }
+  })
+}
+#figure({
+  grid(columns: 3, gutter: 0.2cm, share-plot("J", [$J$]), share-plot("both", [both camps bury]),
+    share-plot("answered", [answered burial]))
+  for (name, colour) in drawn.zip(line-colours) {
+    box(inset: (x: 4pt, y: 2pt), [#box(baseline: -2.5pt, line(length: 10pt, stroke: 1.8pt + colour)) #raw(name)])
+  }
+}, caption: [The methods by the share of burying voters, on the test set: $J$ and two of its parts
+  (@sec-burial; _both_ is the mean of the two polls), in thousandths on a logarithmic axis.], kind: image) <fig-share>
+
+#let at-40 = burial.shares.position(share => share == 0.4)
+#figure(table(columns: (auto,) + (1fr,) * 5, align: (left,) + (right,) * 5,
+  [method], [$J$], [sincere], [both], [answered], [complexity],
+  ..for (name, s) in burial.methods.pairs().sorted(key: p => p.at(1).J.at(at-40)) {
+    (raw(name), ..("J", "sincere", "both", "answered").map(key => [#num(s.at(key).at(at-40))]),
+     [#num(s.size.at(at-40), digits: 1)])
+  }),
+  caption: [The methods where 40 % of the voters bury, on the test set.]) <tab-share>
