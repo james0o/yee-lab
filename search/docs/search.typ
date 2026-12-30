@@ -548,7 +548,7 @@ that of the methods it would add.
 = The methods found <ch-results>
 
 The first searches had $b = 0.3$ in every election and a third of $J$ for sincere voters (@sec-burial), as
-the numbers down to @sec-share do. The full one was run with powers of the widths 0.3 and 0.4 (@sec-width), and both times
+the numbers in the text down to @sec-share do; the table has the random share. The full one was run with powers of the widths 0.3 and 0.4 (@sec-width), and both times
 the same method is the best on the test set, `search_9`: `minimax_score` where Borda among its
 three best agrees, else the majority judgment among its two best. On 229 new configurations it
 does not keep that lead. Over both sets, at the width 0.3, its $J$ is 0.00964, that of
@@ -571,7 +571,7 @@ width 0.3 the $J$ of `mj` is 0.0215 instead of 0.0237 and that of `gmj` 0.0193 i
 
 #let shown = data.scores.pairs().sorted(key: p => p.at(1).J)
 #show table.cell.where(y: 0): set par(justify: false)
-#figure(table(columns: (auto,) + (1fr,) * 5 + (1.2fr, 1.5fr, 1.1fr), align: (left, right, right, right, right, right, right, right, right),
+#figure(table(columns: (auto,) + (1fr,) * 5 + (1.2fr, 1.5fr, 1.1fr), inset: (x: 5pt, y: 3.8pt), align: (left, right, right, right, right, right, right, right, right),
   [method], [$J$], [$J$ without cost], [sincere], [both, first choices], [both, mean score], [answered],
   [better / worse than STR], [com\-plexity],
   ..for (name, s) in shown {
@@ -579,7 +579,7 @@ width 0.3 the $J$ of `mj` is 0.0215 instead of 0.0237 and that of `gmj` 0.0193 i
      [#num(s.answered)], [#pct(s.better) / #pct(s.worse)], [#num(s.size, digits: 1)])
   }),
   caption: [The methods of the web UI's rows on the test set (230 configurations, grid 32), the
-    voters' powers of the width 0.3 (@sec-width): the
+    voters' powers of the width 0.3 (@sec-width), a random share of them burying: the
     errors in the scenarios (@sec-burial) are the means over the configurations $J$ keeps.])
 
 Three of them, as `yeelab.build.methods` writes them (`nanson`, `d20`, `mj`, `M` and
