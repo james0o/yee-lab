@@ -3,7 +3,8 @@ composes: every method of the grammar up to MAX_SIZE blocks, enumerated, the met
 yeelab.build.methods the grammar can build and the best methods of the GP runs. For each
 one, its map: the winner at every point of every configuration of a set, in each of the
 states of the voters that the scenarios of J follow from (evaluate.STATES: sincerely, and
-where 30 % of them bury), CYCLE (-1) where no one wins. And the measures Top and Lead that
+where some of them bury), CYCLE (-1) where no one wins, the grids of evaluate.SHARES of
+the voters burying one below another, as one grid of more rows. And the measures Top and Lead that
 the threshold conditions read, in each state.
 
 The states are pointwise: a poll names the frontrunners at every point among the sincere
@@ -35,7 +36,7 @@ from yeelab.margin import regions
 from yeelab.voting import CYCLE
 
 from yeesearch.configs import SETS, voters
-from yeesearch.evaluate import STATES, Batch, Prepared
+from yeesearch.evaluate import BURIED, SHARES, STATES, Batch, Prepared
 from yeesearch.grammar import RULES, SCORE_BALLOTS, Invalid, Node, build_method, from_block, size
 from yeesearch.pool import Workers, parse
 
@@ -112,9 +113,11 @@ def found(runs: Path, top: int = 50) -> list[str]:
 # ---------------------------------------------------------------- maps
 
 
-def side(grid: int) -> int:
-    """Points along a side of a grid: its cells' centres and both walls (regions.grid)."""
-    return len(regions.grid(grid, 1)[0])
+def shape(grid: int) -> tuple[int, int]:
+    """That of a map in one state: the grids of every share of burying voters one below another, each of a
+    grid's cells' centres and both walls along a side (regions.grid)."""
+    side = len(regions.grid(grid, 1)[0])
+    return len(SHARES) * side, side
 
 
 @dataclass(frozen=True, eq=False)
@@ -168,24 +171,25 @@ class Both(Winner):
 
 
 def config_maps(set_name: str, index: int, grid: int, sources: list[str], measures: bool) -> dict:
-    """The maps (S, 5, G, G) int8 of the sources on one configuration of a set, in every
-    one of STATES (G = side(grid)), the indices of those that fail, and with `measures`
-    those of MEASURES (M, 5, G, G) and the frontrunners (G, G, 2) that evaluate.elected
+    """The maps (S, 5, R, G) int8 of the sources on one configuration of a set, in every
+    one of STATES ((R, G) = shape(grid)), the indices of those that fail, and with `measures`
+    those of MEASURES (M, 5, R, G) and the frontrunners (R, G, 2) that evaluate.elected
     takes: one task of a worker."""
     prepared = Prepared.of(SETS[set_name]()[index], grid)
     batch = Batch([prepared])
-    maps = np.full((len(sources), len(STATES), side(grid), side(grid)), -2, dtype=np.int8)
+    each = len(STATES), *shape(grid)
+    maps = np.full((len(sources), *each), -2, dtype=np.int8)
     failed = []
     for k, source in enumerate(sources):
         try:
             method = parse(source, Both=Both)
-            maps[k] = batch.states(Holds(method) if isinstance(method, Condition) else method)[0]
+            maps[k] = batch.states(Holds(method) if isinstance(method, Condition) else method)[0].reshape(each)
         except Exception:  # noqa: BLE001 -- a method that fails anywhere is left out of the library
             failed.append(k)
     out = {"maps": maps, "failed": failed}
     if measures:
-        out["measures"] = np.array([batch.states(Measured(measure))[0] for measure in MEASURES])
-        out["frontrunners"] = prepared.frontrunners.astype(np.int8)
+        out["measures"] = np.array([batch.states(Measured(measure))[0].reshape(each) for measure in MEASURES])
+        out["frontrunners"] = np.tile(prepared.frontrunners.astype(np.int8), (len(SHARES), 1, 1))
     return out
 
 
@@ -211,14 +215,14 @@ class MapStore:
                     parts.append(data["maps"])
             self.rows.append(rows)
             self.maps.append(np.concatenate(parts) if parts
-                             else np.zeros((0, len(STATES), side(grid), side(grid)), np.int8))
+                             else np.zeros((0, len(STATES), *shape(grid)), np.int8))
 
     @classmethod
     def of(cls, maps: Path, set_name: str, grid: int) -> "MapStore":
         """That of a set on a grid in the directory `maps`, which every run shares: those of
-        other voters (configs.voters) apart, and the maps of before 2026-12-28 there, sincere
-        and of one burial (<set>-<grid>)."""
-        return cls(maps / f"{set_name}-{grid}-states{voters()}", set_name, grid)
+        other voters (configs.voters, evaluate.SHARES) apart, and the maps of before 2026-12-30 there,
+        of 30 % burying (<set>-<grid>-states) or of one burial (<set>-<grid>)."""
+        return cls(maps / f"{set_name}-{grid}-states{voters()}-{BURIED}", set_name, grid)
 
     def missing(self, sources: list[str]) -> dict[int, list[str]]:
         return {k: [source for source in sources if source not in rows] for k, rows in enumerate(self.rows)}
@@ -265,7 +269,7 @@ class MapStore:
             pool.close()
 
     def stacked(self, sources: list[str]) -> tuple[np.ndarray, np.ndarray]:
-        """(maps (P, 5, K, G, G) int8 of the sources, ok (P,) bool: computed and
+        """(maps (P, 5, K, R, G) int8 of the sources, ok (P,) bool: computed and
         nowhere failed); the store must have every source."""
         rows = np.array([[rows[source] for rows in self.rows] for source in sources], dtype=np.int64).reshape(
             len(sources), len(self.configs))
@@ -274,7 +278,7 @@ class MapStore:
         return maps, ok
 
     def measures(self) -> tuple[np.ndarray, np.ndarray]:
-        """The measures (M, 5, K, G, G) and the frontrunners (K, G, G, 2)."""
+        """The measures (M, 5, K, R, G) and the frontrunners (K, R, G, 2)."""
         found = [np.load(self._measures_path(k)) for k in range(len(self.configs))]
         return (np.stack([each["measures"] for each in found], axis=2),
                 np.stack([each["frontrunners"] for each in found]))

@@ -31,7 +31,7 @@ from yeelab.build.methods import METHODS
 
 from yeesearch import configs, grammar
 from yeesearch.complexity import complexity
-from yeesearch.evaluate import SCENARIOS
+from yeesearch.evaluate import BURYING, SCENARIOS
 from yeesearch.grammar import RULES, Invalid, Node, build_method, from_block, positions, put, random_tree, replaced
 from yeesearch.pool import Archive, Workers, append_jsonl, parse, read_jsonl, synced
 
@@ -166,7 +166,7 @@ def run(out: Path, hours: float, population: int = 1000, workers: int = 4, seed:
     not score any of them again: what it has written is on the disk after every
     generation. One run at a time works in a directory (lock), and none goes on with the
     methods of a run whose J was another, of other scenarios, another complexity or other
-    voters (voters.json: the width of their powers): the two do not compare. `seed_from`:
+    voters (voters.json: the width of their powers and how many bury): the two do not compare. `seed_from`:
     see seeds()."""
     out.mkdir(parents=True, exist_ok=True)
     seconds = (until - datetime.now()).total_seconds() if until is not None else 3600 * hours
@@ -189,11 +189,14 @@ def run(out: Path, hours: float, population: int = 1000, workers: int = 4, seed:
         raise SystemExit(f"the methods in {out} were scored by another J, of another complexity: "
                          "start a new run in another directory")
     voters = out / "voters.json"
-    width = json.loads(voters.read_text())["power_width"] if voters.exists() else 0.0  # older runs: one power for all
-    if archive.results and width != configs.POWER_WIDTH:
-        raise SystemExit(f"the methods in {out} were scored by another J, of other voters: go on with "
-                         f"--power-width {width:g}, or start a new run in another directory")
-    voters.write_text(json.dumps({"power_width": configs.POWER_WIDTH}))
+    now = {"power_width": configs.POWER_WIDTH, "burying": list(BURYING)}
+    then = {"power_width": 0.0, "burying": [0.3, 0.0]}  # older runs: one power for all, and 30 % bury in every election
+    if voters.exists():
+        then |= json.loads(voters.read_text())
+    if archive.results and then != now:
+        raise SystemExit(f"the methods in {out} were scored by another J, of other voters ({then}, now {now}): "
+                         "start a new run in another directory, or with its --power-width if only that differs")
+    voters.write_text(json.dumps(now))
     workers_ = Workers(workers, timeout, prepared=(("train", TRAIN_SIZE), ("validation", VALIDATION_SIZE)))
     progress = append_jsonl(out / "generations.jsonl")
     stopped = False

@@ -37,7 +37,7 @@ def test_the_workers_have_the_voters_of_the_process_that_starts_them(store, tmp_
     """Voters with powers of their own (yee-search --power-width): their maps are kept apart
     from the others, and are those that this process finds for them."""
     others = MapStore.of(tmp_path, "train", GRID).path
-    monkeypatch.setattr(configs, "POWER_WIDTH", 0.4)
+    monkeypatch.setattr(configs, "POWER_WIDTH", 0.8)
     path = MapStore.of(tmp_path, "train", GRID).path
     own = MapStore(path, "train", GRID, count=1)
     own.compute([MJ, SCORE], workers=1, log=lambda text: None)
@@ -78,7 +78,7 @@ def assert_composed(space, prepared, tree):
     composed = space.winners(space.map_of(tree))
     for k, p in enumerate(prepared):
         for scenario, winner in zip(SCENARIOS, p.winners(block(tree)).values()):
-            np.testing.assert_array_equal(composed[SCENARIOS.index(scenario), k], winner, err_msg=scenario)
+            np.testing.assert_array_equal(composed[SCENARIOS.index(scenario), k], np.concatenate(winner), err_msg=scenario)
 
 
 @pytest.mark.parametrize("tree", [TREES[0], TREES[5], TREES[6], STAR], ids=range(4))

@@ -4,7 +4,8 @@ their maps without running a block, then a level deeper for the best of them.
 
 The loss of a method at a point depends only on its winner there, so with l_X[p] the part
 of J that the winner of X at the point p adds (p a point of a configuration in one of the
-STATES of the voters: the weight of its scenario over the number of configurations, times
+STATES of the voters where a share of them bury: the weights of its scenario and of the
+share (evaluate.SHARES) over the number of configurations, times
 the weight of the point over the error of a random winner, times the loss of the winner,
 evaluate.Scorer),
 
@@ -66,14 +67,14 @@ from yeelab.build import Conditional, ScoreComparisons, Unbeaten
 from yeelab.build.blocks import CombinedCondition, Threshold, WinnerComparison
 
 from yeesearch.complexity import NEST, UNIT, WORD, Part, after, complexity, pieces
-from yeesearch.evaluate import (NODE_COST, PIXEL_MEDIAN, SCENARIOS, WEIGHTS, Scorer, elected, objective, trimmed,
-                                weighed)
+from yeesearch.evaluate import (BURYING, NODE_COST, PIXEL_MEDIAN, SCENARIOS, SHARES, WEIGHTS, Scorer, elected,
+                                objective, trimmed, weighed)
 from yeesearch import configs, grammar
 from yeesearch.finals import Finals, duels
 from yeesearch.grammar import (COARSE_BALLOTS, COARSE_LEVELS, THRESHOLDS, TIE_WEIGHTS, anchored_library, coarse_leaves,
                                coarse_probes, from_block, plain_leaves)
 from yeesearch.pool import parse
-from yeesearch.primitives import MEASURES, MapStore, enumerated, found, known, side
+from yeesearch.primitives import MEASURES, MapStore, enumerated, found, known, shape
 
 console = Console(width=150)
 TRAIN_SET, TRAIN_SIZE = "wide", 16
@@ -151,8 +152,10 @@ def as_tree(value):
 
 class Space:
     """The maps of methods on the configurations of a set: of the `items` (trees),
-    (P, 5, K, G, G) int8, in each of evaluate.STATES, and of MEASURES; and what each
-    winner loses at every point (evaluate.Scorer), to score any tree of them."""
+    (P, 5, K, R, G) int8, in each of evaluate.STATES, the grids (G, G) of every share of
+    burying voters one below another (primitives.shape), and of MEASURES; and what each
+    winner loses at every point (evaluate.Scorer) times the weight of the share, to score
+    any tree of them."""
 
     def __init__(self, store: MapStore, items: list, maps: np.ndarray | None = None,
                  pixel_median: str = PIXEL_MEDIAN, probes: list[str] = (), alias: dict[str, str] | None = None):
@@ -160,7 +163,7 @@ class Space:
         not depend on (evaluate.Scorer); `probes`: sources of conditions (primitives.Holds)
         whose maps the conditions `holds` read, not primitives themselves; `alias`: {a source:
         the item of the same maps} (distinct), which a tree may read too."""
-        self.store, self.configs, self.side = store, store.configs, side(store.grid)
+        self.store, self.configs = store, store.configs
         self.pixel_median = pixel_median
         self.items = list(items)
         self.index = {item: k for k, item in enumerate(self.items)}
@@ -181,12 +184,14 @@ class Space:
         scorers = [Scorer(config, store.grid, pixel_median) for config in self.configs]
         width = max(config.n_candidates for config in self.configs) + 1
         self.cycle = width - 1  # the column of the loss of a cycle
-        unit = np.zeros((len(scorers), self.side, self.side, width))
+        side = shape(store.grid)[1]
+        unit = np.zeros((len(scorers), side, side, width))
         for k, scorer in enumerate(scorers):
             unit[k, ..., :scorer.every.shape[-1]] = scorer.every
             unit[k, ..., -1] = scorer.worst
             unit[k] *= scorer.scale[..., None]
-        self.unit = unit  # the relative error each winner adds at each point (Scorer.relative)
+        # the relative error each winner adds at each point (Scorer.relative), (K, R, G, width)
+        self.unit = np.concatenate([weight * unit for _, weight in SHARES], axis=1)
 
     def extended(self, trees: list) -> "Space":
         """The space with more items, trees of its items."""
@@ -196,18 +201,18 @@ class Space:
         return Space(self.store, self.items + new, maps, self.pixel_median, self.probes)
 
     def winners(self, maps: np.ndarray) -> np.ndarray:
-        """The winners (..., 4, K, G, G) in SCENARIOS of maps (..., 5, K, G, G)."""
+        """The winners (..., 4, K, R, G) in SCENARIOS of maps (..., 5, K, R, G)."""
         return np.moveaxis(elected(np.moveaxis(maps, -4, 0), self.frontrunners), 0, -4)
 
     def losses(self, winners: np.ndarray) -> np.ndarray:
-        """What winners (..., 4, K, G, G) add to the relative error of their configuration
-        at every point, (..., 4, K, G, G)."""
+        """What winners (..., 4, K, R, G) add to the relative error of their configuration
+        at every point, (..., 4, K, R, G)."""
         index = np.where(winners < 0, self.cycle, winners).astype(np.intp)
-        k, i, j = np.ogrid[:len(self.configs), :self.side, :self.side]
+        k, i, j = np.ogrid[tuple(slice(size) for size in self.unit.shape[:3])]
         return self.unit[k, i, j, index]
 
     def errors(self, maps: np.ndarray) -> np.ndarray:
-        """The relative errors (..., 4, K) of maps (..., 5, K, G, G): Scorer.relative of
+        """The relative errors (..., 4, K) of maps (..., 5, K, R, G): Scorer.relative of
         each scenario and configuration."""
         return self.losses(self.winners(maps)).sum(axis=(-2, -1))
 
@@ -257,7 +262,7 @@ class Space:
         return [self.index[item] for item in condition[1:]]
 
     def map_of(self, tree) -> np.ndarray:
-        """The winners (5, K, G, G) of a method tree."""
+        """The winners (5, K, R, G) of a method tree."""
         if tree in self.index:
             return self.maps[self.index[tree]]
         if tree in self.probe_index:
@@ -270,7 +275,7 @@ class Space:
         return np.where(self.mask_of(tree[1]), self.map_of(tree[2]), self.map_of(tree[3]))
 
     def mask_of(self, condition) -> np.ndarray:
-        """Where (5, K, G, G) a condition tree is true."""
+        """Where (5, K, R, G) a condition tree is true."""
         kind = condition[0]
         if kind in ("elects", "holds"):
             return self.map_of(condition[1]) >= 0
@@ -405,11 +410,11 @@ class Search:
         self.probe_flat = self.read(space.probe_maps)
 
     def read(self, maps: np.ndarray) -> np.ndarray:
-        """Maps or measures (P, 5, K, G, G) on the active points."""
+        """Maps or measures (P, 5, K, R, G) on the active points."""
         return np.ascontiguousarray(maps.reshape(len(maps), self.active.size)[:, self.columns])
 
     def losses(self, maps: np.ndarray) -> np.ndarray:
-        """What methods of maps (P, 5, K, G, G) add to the weighed error of their
+        """What methods of maps (P, 5, K, R, G) add to the weighed error of their
         configuration at every point, by the state of the voters. The answered burial is of
         several states: what the sincere winner loses is of the sincere votes, and what the
         burial makes worse, where it pays, of the votes where the camp that gains by it
@@ -1139,11 +1144,12 @@ def summary(out: Path, scores: dict[str, dict], chosen: dict[str, str], validate
     base = weighed(scores[repr(METHODS["star_two_round"])]["errors"])
     named = {repr(METHODS[name]): name for name in BASELINES}
     powers = f", voters' powers of width {configs.POWER_WIDTH:g}" if configs.POWER_WIDTH else ""
-    lines = [f"test set, grid {TEST_SIZE}, pixel median {pixel_median}, burial 30 %{powers}", "",
+    burial = f"burial {BURYING[0]:.0%} ± {BURYING[1]:.0%}{powers}"
+    lines = [f"test set, grid {TEST_SIZE}, pixel median {pixel_median}, {burial}", "",
              "| method | J test | J − size | sincere | both | answered | better than STR | worse | size "
              "| J validation |",
              "|---|---|---|---|---|---|---|---|---|---|"]
-    table = Table(title=f"test set, grid {TEST_SIZE}, pixel median {pixel_median} (burial: 30 %{powers}); "
+    table = Table(title=f"test set, grid {TEST_SIZE}, pixel median {pixel_median} ({burial}); "
                         "against Star Two Round (STR)")
     for column in ("", "J", "J − size", "sincere", "both", "answered", "better", "worse", "size", "J valid."):
         table.add_column(column, justify="left" if not column else "right")

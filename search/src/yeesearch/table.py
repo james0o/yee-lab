@@ -33,8 +33,8 @@ ALIASES = {  # the subtrees the search uses most that have no name in yeelab.bui
 }
 
 
-COLUMNS = {5: ("J(0.3)", "sincere", "both", "answered", "size"),  # the numbers of a line, by how many there are
-           4: ("J(0.3)", "sincere", "burial", "size")}
+COLUMNS = {5: ("J", "sincere", "both", "answered", "size"),  # the numbers of a line, by how many there are
+           4: ("J", "sincere", "burial", "size")}
 
 
 def _names() -> list[tuple[re.Pattern, str]]:
@@ -75,7 +75,7 @@ def write_table(runs: list[Path], out: Path, max_j: float | None = None) -> int:
         file.write(f"# {', '.join(str(run) for run in runs)}: {len(entries)} methods scored on the training set,"
                    " best first\n# names: the methods of yeelab.build.methods and these\n\n")
         file.writelines(f"{name} = {text}\n" for name, text in aliases)
-        file.write('inf = float("inf")  # failed\n\n#  J(0.3)   sincere      both  answered  size\n')
+        file.write('inf = float("inf")  # failed\n\n#       J   sincere      both  answered  size\n')
         for entry in entries:
             if "burial" in entry:
                 entry = entry | {"both": entry["burial"]}

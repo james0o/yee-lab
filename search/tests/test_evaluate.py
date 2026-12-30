@@ -9,7 +9,7 @@ from yeelab.margin.metrics import voronoi_agreement
 from yeelab.voting import CYCLE
 
 from yeesearch.configs import SETS, Config, random_configs, web_configs
-from yeesearch.evaluate import (NEEDS, NODE_COST, SCENARIOS, Batch, Memo, Prepared, Scorer, errors, objective,
+from yeesearch.evaluate import (BURYING, NEEDS, NODE_COST, SCENARIOS, SHARES, Batch, Memo, Prepared, Scorer, errors, objective,
                                 restricted, scenarios)
 
 CONFIG = Config("five", ((0.6, 0.35), (0.25, 0.4), (0.35, 0.3), (0.5, 0.5), (0.3, 0.7)), 0.2)
@@ -38,19 +38,20 @@ def test_cached_voters_give_the_winners_of_their_own(prepared, name):
     elects on voters computed for it alone, in every scenario, also the second time, from
     what the score ballots remember (MemoGrid)."""
     first, second = prepared.winners(METHODS[name]), prepared.winners(METHODS[name])
-    for scenario, variant in scenarios(METHODS[name]).items():
-        assert variant.needs <= NEEDS
-        own = regions.winners(variant, CONFIG.array, CONFIG.model, 12)[1]
-        np.testing.assert_array_equal(first[scenario], own)
-        np.testing.assert_array_equal(second[scenario], own)
+    for k, (share, _) in enumerate(SHARES):
+        for scenario, variant in scenarios(METHODS[name], share).items():
+            assert variant.needs <= NEEDS
+            own = regions.winners(variant, CONFIG.array, CONFIG.model, 12)[1]
+            np.testing.assert_array_equal(first[scenario][k], own)
+            np.testing.assert_array_equal(second[scenario][k], own)
 
 
 def test_methods_beyond_the_cache_are_evaluated_on_their_own(prepared):
     method = METHODS["d21"]
     assert not method.needs <= NEEDS
     (found,) = Batch([prepared]).winners(method)
-    for scenario, variant in scenarios(method).items():
-        np.testing.assert_array_equal(found[scenario], regions.winners(variant, CONFIG.array, CONFIG.model, 12)[1])
+    for scenario, variant in scenarios(method, SHARES[0][0]).items():
+        np.testing.assert_array_equal(found[scenario][0], regions.winners(variant, CONFIG.array, CONFIG.model, 12)[1])
 
 
 def test_restricted_voters_keep_only_what_is_needed(prepared):
@@ -60,15 +61,19 @@ def test_restricted_voters_keep_only_what_is_needed(prepared):
 
 
 def test_objective_weighs_the_scenarios(prepared):
-    """J = a third each of the sincere error, of both camps burying and of the answered
-    burial, without the best and the worst configuration of 20, + NODE_COST size; burial
-    does not change FPTP, whose first choices stay."""
+    """J = half each of both camps burying and of the answered burial, the mean over the
+    random share of burying voters, without the best and the worst configuration of 20, +
+    NODE_COST size; burial does not change FPTP, whose first choices stay."""
+    at, weights = np.array(SHARES).T
+    assert (weights @ at, weights @ at**2 - (weights @ at) ** 2) == pytest.approx((BURYING[0], BURYING[1] ** 2))
     found = errors(METHODS["fptp"], [prepared, prepared])
-    assert all(found[name] == found["sincere"] for name in SCENARIOS)
+    assert all(found[name] == pytest.approx(found["sincere"]) for name in SCENARIOS)
+    each = [errors(METHODS["star"], [prepared], ((share, 1.0),))["both_score"][0] for share in at]
+    assert errors(METHODS["star"], [prepared])["both_score"][0] == pytest.approx(weights @ each) and each[0] < each[1]
     result = objective(METHODS["fptp"], {"sincere": [0.1, 0.3], "both_first": [0.2, 0.4], "both_score": [0.4, 0.6],
                                          "answered": [0.0, 0.2]})
     assert [result[key] for key in ("sincere", "both", "answered", "size")] == pytest.approx([0.2, 0.4, 0.1, 2.09])
-    assert result["J"] == pytest.approx((0.2 + 0.4 + 0.1) / 3 + 2.09 * NODE_COST)
+    assert result["J"] == pytest.approx((0.4 + 0.1) / 2 + 2.09 * NODE_COST)
     trimmed = objective(METHODS["fptp"], {name: [0.1] * 18 + [0.9, 0.0] for name in SCENARIOS})
     assert trimmed["sincere"] == pytest.approx(0.1)
 

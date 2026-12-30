@@ -21,7 +21,7 @@ from yeelab.build.blocks import CombinedCondition, Threshold, WinnerComparison
 
 from yeesearch import configs
 from yeesearch.configs import SETS
-from yeesearch.evaluate import SHARE, Batch, Prepared, errors, objective, warm
+from yeesearch.evaluate import BURIED, SHARES, Batch, Prepared, errors, objective, warm
 
 NAMESPACE = {name: getattr(yeelab.build, name) for name in yeelab.build.__all__}
 NAMESPACE |= {"CombinedCondition": CombinedCondition, "Threshold": Threshold, "WinnerComparison": WinnerComparison}
@@ -62,7 +62,7 @@ def _start_worker(prepared: tuple[tuple[str, int], ...], power_width: float):
 def prepare(set_name: str, size: int) -> list[Prepared]:
     key = (set_name, size)
     if key not in _prepared:
-        _prepared[key] = [Prepared.of(config, size, bury=SHARE) for config in SETS[set_name]()]
+        _prepared[key] = [Prepared.of(config, size, bury=SHARES) for config in SETS[set_name]()]
     return _prepared[key]
 
 
@@ -76,13 +76,14 @@ def score_method(source: str, set_name: str, size: int) -> dict:
     return result | {"errors": rounded, "seconds": round(time.perf_counter() - start, 3)}
 
 
-def score_config(set_name: str, index: int, size: int, sources: list[str], shares=(SHARE,)) -> dict:
-    """{source: {share: {scenario: error}}} of the methods on one configuration of a set
-    (the sincere error the same at every share), None where a method fails: the many
+def score_config(set_name: str, index: int, size: int, sources: list[str], shares=(BURIED,)) -> dict:
+    """{source: {share: {scenario: error}}} of the methods on one configuration of a set where
+    each of `shares` of the voters bury, or for BURIED the random share of J (the sincere
+    error the same at every share), None where a method fails: the many
     configurations of the test set one at a time, so that a worker never holds the voters
     of more than one."""
     prepared = Prepared.of(SETS[set_name]()[index], size)
-    batches = {str(share): Batch([prepared], share) for share in shares}
+    batches = {str(share): Batch([prepared], SHARES if share == BURIED else ((share, 1.0),)) for share in shares}
     out = {}
     for source in sources:
         try:

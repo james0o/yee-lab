@@ -46,7 +46,7 @@ def gp(out: Path = typer.Option(..., help="directory of the run; an existing one
        anchored: bool = typer.Option(False, help="only the anchored vocabulary (grammar.restrict_to_anchored); give "
                                                  "it again to continue such a run"),
        extra: bool = typer.Option(False, help="with --coarse, D20, DAC and KOTH too")):
-    """Genetic programming over the grammar, against burial by 30 % of the voters."""
+    """Genetic programming over the grammar, against burial by some of the voters."""
     from yeesearch.gp import run
 
     _vocabulary(plain, coarse, extra, anchored)

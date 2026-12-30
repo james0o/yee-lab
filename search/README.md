@@ -1,7 +1,7 @@
 # yee-search
 
 Searches for voting methods built from yee-lab's blocks that stay close to the nearest
-candidate both when everyone votes sincerely and when 30 % of the voters bury, by more
+candidate both when everyone votes sincerely and when some of the voters bury, by more
 than one model of how they would.
 
 A separate uv project with its own lock and venv, so that yee-lab itself does not depend

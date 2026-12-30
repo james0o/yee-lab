@@ -1,8 +1,8 @@
 """The morning after a run: the best methods found and every method of
 yeelab.build.methods scored on the test set, on a finer grid, which is the real result.
 
-Besides J at the share of the training (SHARE) and its parts, J at other shares of burying
-voters, and J over the groups of the test set: the random configurations, the hand-made
+Besides J and its parts, J where one share of the voters bury in every election (SHARES),
+and J over the groups of the test set: the random configurations, the hand-made
 ones and those out of the training distribution (more candidates, other voters)."""
 
 import json
@@ -17,12 +17,12 @@ from scipy.stats import spearmanr
 from yeelab.build.methods import METHODS
 
 from yeesearch.configs import SETS, voters
-from yeesearch.evaluate import NODE_COST, PIXEL_MEDIAN, SCENARIOS, SCORER, SHARE, TRIM, WEIGHTS, objective
+from yeesearch.evaluate import BURIED, BURYING, NODE_COST, PIXEL_MEDIAN, SCENARIOS, SCORER, TRIM, WEIGHTS, objective
 from yeesearch.pool import Archive, Workers, append_jsonl, parse, read_jsonl, synced
 
 TEST_SIZE = 32  # Spearman's rho of the known methods' order against 64 is 0.999 already at 24
 RUNS = Path("runs")
-SHARES = (SHARE, 0.2, 0.45)
+SHARES = (BURIED, 0.2, 0.3, 0.45)  # the first the random share of J
 GROUPS = {"random": "random3-", "hand-made": "test", "ood": "ood-"}
 console = Console(width=120)
 
@@ -83,9 +83,9 @@ def run_report(run: Path | None, top: int = 20, size: int = TEST_SIZE, workers: 
         for group, prefix in GROUPS.items():
             picked = [k for k, config in enumerate(configs) if config.name.startswith(prefix)]
             if picked:
-                row[group] = summary(source, [per_config[k] for k in picked], str(SHARE))["J"]
+                row[group] = summary(source, [per_config[k] for k in picked], BURIED)["J"]
         rows.append(row)
-    rows.sort(key=lambda row: row[str(SHARE)]["J"])
+    rows.sort(key=lambda row: row[BURIED]["J"])
     if run is not None:
         (run / f"report-{set_name}-{size}.json").write_text(json.dumps(rows, indent=1))
     _print(rows, set_name, size)
@@ -116,12 +116,12 @@ def _print(rows: list[dict], set_name: str, size: int):
     table = Table(title=f"{set_name} set, grid {size}, pixel median {PIXEL_MEDIAN}: J = mean({parts}) "
                         f"without {TRIM:.0%} of the configurations at each end + {NODE_COST} size",
                   caption="both: the mean of both_first and both_score, where both camps bury everywhere; answered: "
-                          "where burial pays and has no answer; 20 and 45 %: J where that share of the voters buries, "
-                          "not 30 %; the groups: J on part of the set")
+                          "where burial pays and has no answer; 20, 30 and 45 %: J where that share of the voters "
+                          f"buries, not {BURYING[0]:.0%} on average; the groups: J on part of the set")
     for column in ("", "J", "sincere", "both", "answered", *(f"{100 * s:.0f} %" for s in SHARES[1:]), *groups, "size"):
         table.add_column(column, justify="left" if not column else "right", no_wrap=True)
     for row in rows:
-        main = row[str(SHARE)]
+        main = row[BURIED]
         table.add_row(row["name"], *(f"{main[key]:.4f}" for key in ("J", "sincere", "both", "answered")),
                       *(f"{row[str(s)]['J']:.4f}" for s in SHARES[1:]),
                       *(f"{row[group]:.4f}" for group in groups), f"{main['size']:.1f}" if "size" in main else "")

@@ -1,20 +1,28 @@
 """The objective of the search: how far a method's winners are from the nearest candidate,
-sincerely and where 30 % of the voters bury, over a set of configurations; lower is better.
+where some of the voters bury, over a set of configurations; lower is better.
 
     J = trimmed mean over configurations k of sum over SCENARIOS s of WEIGHTS[s] e_ks(m) + NODE_COST size(m)
 
 No one knows how voters would bury, and a method searched for against one model of burial
-may be good against that one only. So the scenarios are a third sincere voters and two
-thirds different burials (scenarios):
+may be good against that one only. So half of J is a stress test and half a burial that
+pays (scenarios):
 
-    sincere     no one buries
-    both_first  a stress test: 30 % of both camps bury at every point, also where that does
-                not pay, against the two candidates with the most first choices (Burial's
+    sincere     no one buries: reported, but of no weight in J
+    both_first  a stress test: both camps bury at every point, also where that does not
+                pay, against the two candidates with the most first choices (Burial's
                 default poll, the burial of the web UI as it starts)
     both_score  the same against the two with the highest mean scores (SCORE_POLL)
-    answered    30 % of a camp bury only where that pays and the camp of the winner has no
-                answer to it (Burial only_if_pays, answered), against the two with the
-                highest mean scores
+    answered    a camp buries only where that pays and the camp of the winner has no answer
+                to it (Burial only_if_pays, answered), against the two with the highest mean
+                scores
+
+Nor does anyone know how many would, and it differs between elections: the share of the
+voters who bury is random, of the Beta distribution with the mean and the standard deviation
+BURYING, and e_ks the mean over it. The errors grow faster than the share, so elections with
+much burial count for more than their number. The mean is that over a few SHARES of the
+voters with weights (Gauss-Jacobi quadrature), exact for an error that is a polynomial of
+the share of degree 2 len(SHARES) - 1. Elections where hardly anyone buries are in it, so
+sincere voters need no weight of their own.
 
 The frontrunners are the same for every method, so that all are scored at the same points
 in the same scenario; the mean score names nearly those that the method's own count does.
@@ -33,8 +41,8 @@ leaves out the TRIM of the configurations the method does best on and the TRIM i
 worst on, so that a few configurations do not decide it. A method that fails or takes too
 long scores inf (yeesearch.pool).
 
-What a method elects in the burials follows from what it elects where the voters vote in
-one of five ways (STATES, elected)."""
+What a method elects in the burials of one share follows from what it elects where the
+voters vote in one of five ways (STATES, elected)."""
 
 import math
 from collections import OrderedDict
@@ -44,6 +52,7 @@ from functools import cached_property
 from itertools import count
 
 import numpy as np
+from scipy.special import roots_jacobi
 
 from yeelab.build import Burial, Highest, Tally, Winner
 from yeelab.build.blocks import Block, Condition
@@ -62,10 +71,24 @@ NEEDS = grammar_needs()  # the shares cached for every configuration
 # built once if all of them are kept (yeelab keeps fewer, which built each several times)
 shares.keep_ballots(max(shares.BALLOT_TABLES, 2 + sum(isinstance(share, Ballots) for share in NEEDS)))
 
-SHARE = 0.3  # of the voters who bury
+# the mean and the standard deviation of the share of the voters who bury (2026-12-30; before 0.3 in every election)
+BURYING = (0.3, 0.15)
+
+
+def representative(mean: float, deviation: float, count: int) -> tuple[tuple[float, float], ...]:
+    """`count` shares and their weights that stand for the Beta distribution with this mean
+    and standard deviation: the weighed mean of a polynomial of degree 2 count - 1 is its mean."""
+    total = mean * (1 - mean) / deviation**2 - 1  # of the parameters of the Beta distribution
+    at, weights = roots_jacobi(count, (1 - mean) * total - 1, mean * total - 1)
+    return tuple(zip(((at + 1) / 2).tolist(), (weights / weights.sum()).tolist()))
+
+
+# 0.18 and 0.49, weighing 0.62 and 0.38: with three the known methods come in the same order, their J within 0.0002
+SHARES = representative(*BURYING, 2)
+BURIED = f"bury{BURYING[0]:g}-{BURYING[1]:g}x{len(SHARES)}"  # what results over SHARES are kept by
 SCORE_POLL = Highest(Tally(score_ballot), n=2)  # the two with the highest mean scores
-# of each scenario in J (2026-12-28; before 0.25 sincere and 0.75 both_first, and no worse there than search_6)
-WEIGHTS = {"sincere": 1 / 3, "both_first": 1 / 6, "both_score": 1 / 6, "answered": 1 / 3}
+# of each scenario in J (2026-12-30; before a third sincere, a third the both, a third answered, all at one share)
+WEIGHTS = {"sincere": 0.0, "both_first": 1 / 4, "both_score": 1 / 4, "answered": 1 / 2}
 SCENARIOS = tuple(WEIGHTS)
 # how the voters vote in each state: sincerely, or burying against the frontrunners of a poll, those of both camps
 # (None) or only those of the camp of the first or of the second frontrunner
@@ -78,7 +101,7 @@ SCORER = f"{PIXEL_MEDIAN}-whole{WHOLE:g}-{'-'.join(SCENARIOS)}"  # what the erro
 MEMO_BYTES = 256 * 2**20  # of the results of subtrees a process remembers (Memo)
 
 
-def scenarios(method, share: float = SHARE) -> dict:
+def scenarios(method, share: float) -> dict:
     """{name: method as the voters vote} of SCENARIOS, `share` of them burying."""
     return {"sincere": method, "both_first": Burial(method, share),
             "both_score": Burial(method, share, poll=SCORE_POLL),
@@ -302,16 +325,17 @@ class Prepared:
     _rows: dict = field(default_factory=dict, repr=False)  # of rows(): by the share
 
     @classmethod
-    def of(cls, config: Config, size: int, bury: float | None = None) -> "Prepared":
-        """With `bury`, the rows of that share now, while the tables of the configuration's
+    def of(cls, config: Config, size: int, bury: tuple = ()) -> "Prepared":
+        """With `bury` (SHARES), the rows of those shares now, while the tables of the configuration's
         score ballots are still kept (shares.keep_ballots), and the voters without the
         ballots then: only rows of another share would need them, and what they hold takes
         60 MB a configuration."""
         voters = regions.voters(NEEDS, config.array, config.model, size)
         voters = replace(voters, ballots={key: MemoGrid(grid) for key, grid in voters.ballots.items()})
         prepared = cls(config, size, voters, Scorer(config, size))
-        if bury is not None:
-            prepared.rows(bury)
+        if bury:
+            for share, _ in bury:
+                prepared.rows(share)
             prepared.voters = replace(voters, ballots=None, cells=None)
         return prepared
 
@@ -325,7 +349,7 @@ class Prepared:
         """Those of SCORE_POLL (elected)."""
         return self.named(SCORE_POLL)
 
-    def rows(self, share: float = SHARE) -> list[Voters]:
+    def rows(self, share: float) -> list[Voters]:
         """The voters of every point, in a row, with every share of the grammar, as they vote
         in each of STATES with `share` of them burying, the score comparisons moved too
         (settled). The same for every method, so a Batch evaluates the methods on them."""
@@ -342,15 +366,16 @@ class Prepared:
             self._rows[share] = rows
         return self._rows[share]
 
-    def winners(self, method, share: float = SHARE) -> dict[str, np.ndarray]:
-        """{scenario: winner} of the blocks of scenarios() run on the voters, on their own
-        where the cached ones lack a share they read: what a Batch gives of any method the
-        grammar can build, slower."""
-        blocks = scenarios(method, share)
-        needs = frozenset().union(*(block.needs for block in blocks.values()))
+    def winners(self, method, shares: tuple = SHARES) -> dict[str, np.ndarray]:
+        """{scenario: winner (shares, G, G)} of the blocks of scenarios() run on the voters, on
+        their own where the cached ones lack a share they read: what a Batch gives of any
+        method the grammar can build, slower."""
+        blocks = [scenarios(method, share) for share, _ in shares]
+        needs = frozenset().union(*(block.needs for block in blocks[0].values()))
         voters = (self.voters if needs <= NEEDS
                   else regions.voters(needs, self.config.array, self.config.model, self.size))
-        return {name: block.evaluate(restricted(voters, block.needs))[0] for name, block in blocks.items()}
+        return {name: np.stack([each[name].evaluate(restricted(voters, each[name].needs))[0] for each in blocks])
+                for name in SCENARIOS}
 
 
 def settled(voters: Voters) -> Voters:
@@ -413,7 +438,7 @@ class _Group:
     """The configurations of a Batch with the same number of candidates: their voters in
     one row of points, those of all in each of STATES after another, and of each
     configuration its index among the prepared, where its points are among those of a
-    state, and the shape of its grid."""
+    state, and the shape of its grids, one of each share after another."""
 
     voters: Voters
     members: list[tuple[int, slice, tuple[int, ...]]]
@@ -424,15 +449,15 @@ class Batch:
     them in a few calls: most of the time of a method on the small grids of the search is
     not the arithmetic but calling it, hundreds of times for 20 configurations (each in
     every state of the voters, at every pair of frontrunners). The configurations with the
-    same number of candidates are one group (joined), their voters in all the states
-    (Prepared.rows) one row. A method decides each point on its own, so the winners are
+    same number of candidates are one group (joined), their voters in all the states of
+    every share of `shares` (Prepared.rows) one row. A method decides each point on its own, so the winners are
     those of Prepared.winners."""
 
     _ids = count()
-    _kept: dict = {}  # of(): by the configurations and the share
+    _kept: dict = {}  # of(): by the configurations and the shares
 
-    def __init__(self, prepared: list[Prepared], share: float = SHARE):
-        self.prepared, self.share, self.key = list(prepared), share, next(Batch._ids)
+    def __init__(self, prepared: list[Prepared], shares: tuple = SHARES):
+        self.prepared, self.shares, self.key = list(prepared), shares, next(Batch._ids)
         by_size: dict[int, list[int]] = {}
         for index, p in enumerate(self.prepared):
             by_size.setdefault(p.config.n_candidates, []).append(index)
@@ -440,27 +465,28 @@ class Batch:
         for indices in by_size.values():
             members, start = [], 0
             for index in indices:
-                shape = self.prepared[index].voters.shape
+                shape = len(shares), *self.prepared[index].voters.shape
                 members.append((index, slice(start, start + math.prod(shape)), shape))
                 start += math.prod(shape)
-            rows = [self.prepared[index].rows(share) for index in indices]
+            rows = [self.prepared[index].rows(share) for index in indices for share, _ in shares]
             self.groups.append(_Group(joined([row[state] for state in range(len(STATES)) for row in rows]), members))
         for p in self.prepared:  # the groups hold them now
-            p._rows.pop(share, None)
+            for share, _ in shares:
+                p._rows.pop(share, None)
 
     @classmethod
-    def of(cls, prepared: list[Prepared], share: float = SHARE) -> "Batch":
+    def of(cls, prepared: list[Prepared], shares: tuple = SHARES) -> "Batch":
         """The batch of these configurations, made once (a few at most are kept)."""
-        key = (tuple(id(p) for p in prepared), share)
+        key = (tuple(id(p) for p in prepared), shares)
         batch = cls._kept.get(key)
         if batch is None:
             while len(cls._kept) >= 4:
                 del cls._kept[next(iter(cls._kept))]
-            batch = cls._kept[key] = cls(prepared, share)  # holds the configurations, so their ids stay theirs
+            batch = cls._kept[key] = cls(prepared, shares)  # holds the configurations, so their ids stay theirs
         return batch
 
     def states(self, method, memo: Memo = MEMO) -> list[np.ndarray]:
-        """The winners (5, G, G) of the method in each of STATES on every configuration,
+        """The winners (5, shares, G, G) of the method in each of STATES on every configuration,
         remembering the subtrees (Memo) by the group."""
         remembered = remembering(method, memo)
         out: list = [None] * len(self.prepared)
@@ -472,24 +498,24 @@ class Batch:
         return out
 
     def winners(self, method, memo: Memo = MEMO) -> list[dict[str, np.ndarray]]:
-        """{scenario: winner} of SCENARIOS on every configuration, from the states where the
-        cached voters have every share the method reads."""
+        """{scenario: winner (shares, G, G)} of SCENARIOS on every configuration, from the states
+        where the cached voters have every share the method reads."""
         if not method.needs <= NEEDS:
-            return [p.winners(method, self.share) for p in self.prepared]
+            return [p.winners(method, self.shares) for p in self.prepared]
         return [dict(zip(SCENARIOS, elected(states, p.frontrunners)))
                 for p, states in zip(self.prepared, self.states(method, memo))]
 
     def errors(self, method) -> dict[str, list[float]]:
-        """{scenario: [relative error on each configuration]}."""
+        """{scenario: [relative error on each configuration, the weighed mean over the shares]}."""
         found = self.winners(method)
-        return {name: [p.scorer.relative(winners[name]) for p, winners in zip(self.prepared, found)]
-                for name in SCENARIOS}
+        return {name: [sum(weight * p.scorer.relative(each) for (_, weight), each in zip(self.shares, winners[name]))
+                       for p, winners in zip(self.prepared, found)] for name in SCENARIOS}
 
 
-def errors(method, prepared: list[Prepared], share: float = SHARE) -> dict[str, list[float]]:
+def errors(method, prepared: list[Prepared], shares: tuple = SHARES) -> dict[str, list[float]]:
     """{scenario: [relative error on each configuration]}, from the Batch of the
     configurations, made with the first method, or before it by warm()."""
-    return Batch.of(prepared, share).errors(method)
+    return Batch.of(prepared, shares).errors(method)
 
 
 def warm(prepared: list[Prepared]):
@@ -514,7 +540,7 @@ def objective(method, scenario_errors: dict[str, list[float]]) -> dict:
     """J and its parts from errors(): the error of sincere voters, of both camps burying
     (the mean of the two polls) and of the answered burial, each the mean over the
     configurations J keeps (trimmed: those of the TRIM lowest and highest weighed errors
-    left out), so that J = (sincere + both + answered) / 3 + NODE_COST size."""
+    left out), so that J = (both + answered) / 2 + NODE_COST size."""
     each = weighed(scenario_errors)
     kept = trimmed(each)
     mean = {name: float(np.mean(np.asarray(scenario_errors[name])[kept])) for name in SCENARIOS}
