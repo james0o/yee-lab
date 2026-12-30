@@ -30,7 +30,7 @@
 
 `search/` is a project of its own (its own `uv` lock and environment) that builds voting
 methods out of the blocks of `yeelab.build` and looks for those that stay close to the
-nearest candidate both when every voter is sincere and when 30 % of the voters bury.
+nearest candidate also when some of the voters bury.
 @ch-methods describes the methods it can build, @ch-score how one method is scored,
 @ch-sets the configurations of candidates it is scored on, @ch-fast how the scoring is made
 fast, @ch-gp and @ch-conditional the two searches, @ch-select how the methods found are
@@ -100,15 +100,27 @@ A burying voter ranks the one of two frontrunners they like less last and gives 
 score ballot (the web UI's "Burying voters"). No one knows how voters would bury: against
 whom, whether also where that does not pay, and whether the other side answers. A method
 searched for against one such model may be good against that one only, so a method is scored
-in four *scenarios*, one with every voter sincere and three with 30 % of the voters burying:
+in four *scenarios*, one with every voter sincere and three with a share $b$ of the voters burying:
 
-- _both, first choices_: a stress test. 30 % of the voters of both camps bury at every
+- _both, first choices_: a stress test. The share $b$ of the voters of both camps bury at every
   point, also where that elects a third candidate they like less. The frontrunners are the
   two with the most first choices, `Burial`'s default poll: the web UI's burial as it starts.
 - _both, mean score_: the same against the two with the highest mean scores (`SCORE_POLL`).
-- _answered_: 30 % of one camp bury only where that makes theirs win and where the camp of
+- _answered_: the share $b$ of one camp bury only where that makes theirs win and where the camp of
   the winner cannot keep its win by burying back (`Burial(..., only_if_pays=True,
   answered=True)`, docs/math.pdf). The frontrunners are the two with the highest mean scores.
+
+How many would bury is not known either, and it differs between elections. So $b$ is random, one
+number for an election (which of its voters bury is random already, unlike $p$, which each has of
+their own):
+$ b tilde "Beta"(2.5, 5.8), $
+of the mean 0.3 and the standard deviation 0.15 (`evaluate.BURYING`): between 15 and 45 % in two
+thirds of the elections, over half in one of nine. The mean is a judgement, not an estimate. The error
+in a scenario is its mean over $b$, taken as that at 18 % and 49 % weighing 0.62 and 0.38
+(Gauss--Jacobi quadrature, exact where the error is a cubic in $b$): on 229 new configurations this
+gives the $J$ of the best methods within 0.0002 of the whole distribution's. The errors grow faster
+than $b$, so elections with much burial count for more than their number. Until 2026-12-30 $b$ was
+0.3 in every election.
 
 The frontrunners do not depend on the method, so all are scored at the same points against
 the same candidates. The two highest mean scores are nearly those that a method's own count
@@ -136,14 +148,15 @@ dashed outline of the web UI's "metrics region") and over the whole diagram, and
 $ e = 0.8 e_"region" + 0.2 e_"whole", $
 mostly where the candidates are, but so that a method that elects the wrong candidate far
 from all of them pays too. The web UI shows $sqrt(e_A)$ of each area; the search does not take the
-root. For configuration $k$, $e_k^s$ is this error in the scenario $s$.
+root. For configuration $k$, $e_k^s$ is this error in the scenario $s$, the mean over $b$.
 
 == The objective
 
-$ J = op("trimmed mean", limits: #true)_k lr((1/3 e_k^"sincere" + 1/6 e_k^"both, first" + 1/6 e_k^"both, score" + 1/3 e_k^"answered")) + 0.0001 dot "complexity", $
-lower being better: a third sincere voters, a third the stress test and a third the burial
-that pays (`evaluate.WEIGHTS`). A method that only resists burial is FPTP, whose sincere
-error is large. The trimmed mean leaves out, for each method, the 5 % of the configurations
+$ J = op("trimmed mean", limits: #true)_k lr((1/4 e_k^"both, first" + 1/4 e_k^"both, score" + 1/2 e_k^"answered")) + 0.0001 dot "complexity", $
+lower being better: half the stress test and half the burial that pays (`evaluate.WEIGHTS`).
+Sincere voters have no weight of their own, as elections where hardly anyone buries are in the
+distribution of $b$; until 2026-12-30 a third of $J$ was theirs. A method that only resists burial
+is FPTP, whose error is large without it. The trimmed mean leaves out, for each method, the 5 % of the configurations
 it does best on and the 5 % it does worst on ($floor(0.05 K)$ of each end of $K$
 configurations), so that a few configurations do not decide the order; the errors of the
 scenarios reported with $J$ (_both_ the mean of the two polls) are the means over the same
@@ -290,7 +303,7 @@ points that is hundreds of small numpy calls for every configuration, where the 
 more than the arithmetic. What the search does about it:
 
 - What a method elects in the scenarios of @sec-burial follows from what it elects where the
-  voters vote in one of five ways, the *states* (`evaluate.STATES`): sincerely; both camps
+  voters vote in one of five ways, the *states* (`evaluate.STATES`), at each of the two $b$: sincerely; both camps
   burying, against the frontrunners of either poll; only the one, and only the other camp
   burying, against the two with the highest mean scores. In the answered burial, where a
   frontrunner wins sincerely, the other one wins instead if it does with its camp burying
@@ -301,7 +314,7 @@ more than the arithmetic. What the search does about it:
   (`Prepared.rows`): they do not depend on the method. The tables of all score ballots of a
   configuration are kept while it is prepared, so each is built once, and forgotten then.
 - The configurations with the same number of candidates are one row of points (`Batch`),
-  their voters in all five states one after another. A method decides each point on its own,
+  their voters in all five states at both $b$ one after another. A method decides each point on its own,
   so it is evaluated once on each row, 4 calls for the 20 training configurations instead of
   about 420, and elects at every point what it elects on the configuration alone. The
   rankings of a row are those of all its configurations, each configuration's voters having
@@ -347,7 +360,7 @@ conditions and three methods, without running a block for any of them.
 The library is every method of the grammar of at most 8 blocks (enumerated, not drawn), the
 methods of `yeelab.build.methods` the grammar can build and the best of the GP runs. For each
 one and each configuration its *map* is kept: the winner at every point in each of the five
-states of the voters (@ch-fast; `maps/`, shared by every run). Methods with the same maps
+states of the voters at both $b$ (@ch-fast; `maps/`, shared by every run). Methods with the same maps
 everywhere are one: of 11337 methods 1092 differ on `wide`.
 
 == Why the maps are enough
@@ -534,7 +547,8 @@ that of the methods it would add.
 
 = The methods found <ch-results>
 
-The full search was run with powers of the widths 0.3 and 0.4 (@sec-width), and both times
+The first searches had $b = 0.3$ in every election and a third of $J$ for sincere voters (@sec-burial), as
+the numbers down to @sec-share do. The full one was run with powers of the widths 0.3 and 0.4 (@sec-width), and both times
 the same method is the best on the test set, `search_9`: `minimax_score` where Borda among its
 three best agrees, else the majority judgment among its two best. On 229 new configurations it
 does not keep that lead. Over both sets, at the width 0.3, its $J$ is 0.00964, that of
@@ -601,15 +615,14 @@ graduated majority judgment (`gmj`) for the majority judgment; the third both.
 
 == By the share of burying voters <sec-share>
 
-The search has 30 % of the voters burying, but how many would is not known either. @fig-share has the
-methods where 0 to 100 % do, @tab-share those at 40 %. With fewer than 30 % `search_10` leads, at
-30 % it, `search_9`, `minimax_score` and `search_11` are level, and with more `search_11` leads at every share.
+@fig-share has the methods where the same share of the voters bury in every election, from 0 to 100 %,
+@tab-share those at 40 %. With 20 % or fewer `search_10` leads, from 30 % on `search_11` at every share.
 
-`search_11` is the best of the full search with 40 % burying (`evaluate.SHARE`), one of its finals
+`search_11` is the best of a full search with 40 % burying in every election, one of its finals
 (@sec-finals): a runoff on the scores between the winner of the graduated majority judgment and that of
 `d20`, the candidate the most voters have among their two best. Almost all it gains is where both
-camps bury. The test set picked it, but on the 229 new configurations too its $J$ at 40 % is 0.0112
-against 0.0123 of `minimax_score`, and 0.0081 against 0.0069 at 20 %.
+camps bury. The test set picked it, but on the 229 new configurations too its $J$ at 40 % is 0.0129
+against 0.0151 of `minimax_score`, and 0.0084 against 0.0073 at 20 %.
 
 Burial does not move FPTP, and up to 40 % IRV, the two-round system, `gmj` and `mj` little, but their
 errors are large without it. `minimax`, on the rankings, is among the best where no one buries
