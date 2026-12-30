@@ -624,6 +624,13 @@ same share in every election, or a random one of that mean. @tab-share has all a
 camps bury. The test set picked it, but on the 229 new configurations too its $J$ at 40 % is 0.0129
 against 0.0151 of `minimax_score`, and 0.0084 against 0.0073 at 20 %.
 
+The full search with the random share of @sec-burial found none better. `search_11`, by then in its
+library, came first on the test set again, $J = 0.0130$, before the best find, 0.0131: the same final
+with the graduated majority judgment only among a wide Smith set of the score comparisons. The other
+finds near it hold `search_11` or its two finalists too. On the test set and the new configurations
+together it is ahead of `minimax_score` by $0.0013 plus.minus 0.0004$ and of `search_10` by
+$0.0016 plus.minus 0.0004$ (the mean over all configurations and its standard error).
+
 Burial does not move FPTP, and up to 40 % IRV, the two-round system, `gmj` and `mj` little, but their
 errors are large without it. `minimax`, on the rankings, is among the best where no one buries
 and loses the most by burial after `borda`.
@@ -631,7 +638,7 @@ and loses the most by burial after `borda`.
 #let line-colours = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647").map(rgb)
 #let drawn = ("search_11", "minimax_score", "search_10", "star", "gmj", "score", "irv")
 #let error(rows, key) = if key == "J" { rows.J.zip(rows.size).map(((j, size)) => j - 0.0001 * size) } else { rows.at(key) }
-#let share-plot(shares, key, title, high: 50, width: 6.9cm, height: 3.9cm) = {
+#let share-plot(shares, key, title, high: 50, width: 6.9cm, height: 3.35cm) = {
   let y(v) = height * (1 - v / high)
   let grey = text.with(7pt, fill: luma(90))
   box(width: width + 0.9cm, height: height + 1.15cm, inset: (left: 0.8cm, top: 0.55cm), {
