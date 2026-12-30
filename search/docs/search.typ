@@ -615,8 +615,8 @@ graduated majority judgment (`gmj`) for the majority judgment; the third both.
 
 == By the share of burying voters <sec-share>
 
-@fig-share has the methods where the same share of the voters bury in every election, from 0 to 100 %,
-@tab-share those at 40 %. With 20 % or fewer `search_10` leads, from 30 % on `search_11` at every share.
+@fig-share has the error of the best methods and of some known ones where 0 to 100 % of the voters bury: the
+same share in every election, or a random one of that mean. @tab-share has all at 40 % in every election. With 20 % or fewer `search_10` leads, from 30 % on `search_11` at every share.
 
 `search_11` is the best of a full search with 40 % burying in every election, one of its finals
 (@sec-finals): a runoff on the scores between the winner of the graduated majority judgment and that of
@@ -629,40 +629,45 @@ errors are large without it. `minimax`, on the rankings, is among the best where
 and loses the most by burial after `borda`.
 
 #let line-colours = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647").map(rgb)
-#let drawn = ("search_11", "minimax_score", "star", "gmj", "score", "minimax", "irv", "borda")
-#let share-plot(key, title, width: 4.55cm, height: 5.4cm) = {
-  let (low, high) = (5, 1000)
-  let y(v) = height * (1 - calc.ln(v / low) / calc.ln(high / low))
+#let drawn = ("search_11", "minimax_score", "search_10", "star", "gmj", "score", "irv")
+#let error(rows, key) = if key == "J" { rows.J.zip(rows.size).map(((j, size)) => j - 0.0001 * size) } else { rows.at(key) }
+#let share-plot(shares, key, title, high: 50, width: 6.9cm, height: 3.9cm) = {
+  let y(v) = height * (1 - v / high)
   let grey = text.with(7pt, fill: luma(90))
-  box(width: width + 0.8cm, height: height + 1.1cm, inset: (left: 0.7cm, top: 0.55cm), {
+  box(width: width + 0.9cm, height: height + 1.15cm, inset: (left: 0.8cm, top: 0.55cm), {
     place(dy: -0.55cm, text(8.5pt, title))
-    for v in (5, 10, 20, 50, 100, 200, 500, 1000) {
-      place(line(start: (0pt, y(v)), end: (width, y(v)), stroke: 0.4pt + luma(if v == low { 130 } else { 220 })))
-      place(dx: -0.8cm, dy: y(v) - 2.5pt, box(width: 0.7cm, align(right, grey[#v])))
+    for v in range(0, high + 1, step: 10) {
+      place(line(start: (0pt, y(v)), end: (width, y(v)), stroke: 0.4pt + luma(if v == 0 { 130 } else { 220 })))
+      place(dx: -0.8cm, dy: y(v) - 2.5pt, box(width: 0.7cm, align(right, grey[#v %])))
     }
     for share in (0, 0.2, 0.4, 0.6, 0.8, 1) {
       place(dx: share * width - 0.5cm, dy: height + 4pt, box(width: 1cm, align(center, grey(pct(share)))))
     }
     for (name, colour) in drawn.zip(line-colours).rev() {
-      let points = burial.shares.zip(burial.methods.at(name).at(key)).map(((share, e)) => (share * width, y(1000 * e)))
+      let e = error(burial.methods.at(name).at(if shares == "shares" { "fixed" } else { "random" }), key)
+      let points = burial.at(shares).zip(e).map(((share, e)) => (share * width, y(100 * calc.sqrt(e))))
       place(curve(stroke: (paint: colour, thickness: if name == drawn.first() { 1.8pt } else { 1pt }, join: "round"),
         curve.move(points.first()), ..points.slice(1).map(point => curve.line(point))))
     }
   })
 }
 #figure({
-  grid(columns: 3, gutter: 0.2cm, share-plot("J", [$J$]), share-plot("both", [both camps bury]),
-    share-plot("answered", [answered burial]))
+  grid(columns: 2, column-gutter: 0.3cm, row-gutter: 0.1cm,
+    share-plot("shares", "J", [The same share in every election]),
+    share-plot("means", "J", [A random share between elections, by its mean]),
+    share-plot("shares", "both", [The same share, both camps bury]),
+    share-plot("shares", "answered", [The same share, answered burial]))
   for (name, colour) in drawn.zip(line-colours) {
     box(inset: (x: 4pt, y: 2pt), [#box(baseline: -2.5pt, line(length: 10pt, stroke: 1.8pt + colour)) #raw(name)])
   }
-}, caption: [The methods by the share of burying voters, on the test set: $J$ and two of its parts
-  (@sec-burial; _both_ is the mean of the two polls), in thousandths on a logarithmic axis.], kind: image) <fig-share>
+}, caption: [The error of the methods by the share of burying voters, on the test set: $sqrt(e)$, as in the web
+  UI, without the cost of the complexity. Above both scenarios of $J$, below each alone (_both_ is the
+  mean of the two polls). The random share has the spread of @sec-burial at the mean 30 %.], kind: image) <fig-share>
 
 #let at-40 = burial.shares.position(share => share == 0.4)
 #figure(table(columns: (auto,) + (1fr,) * 5, align: (left,) + (right,) * 5,
   [method], [$J$], [sincere], [both], [answered], [complexity],
-  ..for (name, s) in burial.methods.pairs().sorted(key: p => p.at(1).J.at(at-40)) {
+  ..for (name, s) in burial.methods.pairs().map(((name, s)) => (name, s.fixed)).sorted(key: p => p.at(1).J.at(at-40)) {
     (raw(name), ..("J", "sincere", "both", "answered").map(key => [#num(s.at(key).at(at-40))]),
      [#num(s.size.at(at-40), digits: 1)])
   }),
