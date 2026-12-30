@@ -227,10 +227,12 @@
     let strategyOf = {};     // strategy name -> the strategy whose voters it leaves out, if any
     let unsupported = {};    // strategy name -> the methods it cannot do
     let strategySliders = {}; // strategy name -> its slider
+    let strategyValues = {}; // strategy name -> the text of its share
     let tilt = 0;            // strength of the tilt of every strategy to the left: 0 is as many everywhere
     let tiltSlider = null;
-    let shareSpread = 0;     // the shares differ between elections: their standard deviation at a mean of
-    let shareSpreadAt = 0;   // shareSpreadAt; 0 is the same shares in every election
+    let shareRule = null;    // "fixed": the shares are the same in every election, "random": they differ
+    let shareSpread = 0;     // their standard deviation then at a mean of shareSpreadAt; 0 where fixed
+    let shareSpreadAt = 0;
     let shareSpreadSlider = null;
     let burialRule = null;   // where the burying voters bury
     let burialPhrases = {};  // burial rule -> what the status line says of the burying voters
@@ -1281,7 +1283,7 @@
         slider.disabled = method === "voronoi" || (unsupported[name] ?? []).includes(method);
       // the tilt only where some voters vote strategically
       if (tiltSlider) tiltSlider.disabled = !Object.values(applied()).some(share => share > 0);
-      if (shareSpreadSlider) shareSpreadSlider.disabled = !Object.values(applied()).some(share => share > 0);
+      shareSpreadSlider.disabled = shareRule === "fixed" || !Object.values(applied()).some(share => share > 0);
       // and where they bury only where some do
       if (burialRules)
         for (const button of burialRules.querySelectorAll("button")) button.disabled = !(applied().burial > 0);
@@ -1428,8 +1430,28 @@
       + "the score they give it, before the mean: 0 is Score, 50 majority judgment.";
     trimSlider.addEventListener("input", () => { pickTrim(); compute(dragGrid); });
     trimSlider.addEventListener("change", () => compute());
-    shareSpread = config.share_spread.value;
-    shareSpreadAt = config.share_spread.at;
+    // Above them whether their shares are fixed or differ between elections, and how much. A drag
+    // shows one election, so the slider changes the diagram once it is let go.
+    {
+      const value = document.createElement("output");
+      shareSpreadSlider = document.createElement("input");
+      Object.assign(shareSpreadSlider, { type: "range", min: config.share_spread.step, max: config.share_spread.max,
+                                         step: config.share_spread.step, value: config.share_spread.value,
+                                         title: config.share_spread.description });
+      shareRule = config.share_rule;
+      shareSpreadAt = config.share_spread.at;
+      const pick = () => {
+        shareSpread = shareRule === "fixed" ? 0 : Number(shareSpreadSlider.valueAsNumber.toFixed(2));
+        value.textContent = shareSpread > 0 ? `± ${Math.round(100 * shareSpread)} points` : "";
+        for (const [name, output] of Object.entries(strategyValues)) output.textContent = shareText(shares[name], shareSpread);
+        updateStrategies();
+      };
+      strategyChoices(`${config.share_spread.label}:`, config.share_rules, shareRule, rule => { shareRule = rule; pick(); })
+        .append(shareSpreadSlider, value);
+      shareSpreadSlider.addEventListener("input", pick);
+      shareSpreadSlider.addEventListener("change", () => compute());
+      pick();
+    }
     // A slider for the share of the voters of each strategy, 0 at first: every voter sincere. Each
     // recomputes like the others.
     strategyPhrases = Object.fromEntries(config.strategies.map(({ name, phrase }) => [name, phrase]));
@@ -1445,13 +1467,14 @@
                               title: description });
       const pick = () => {
         shares[name] = Number(slider.valueAsNumber.toFixed(2));  // the step is 0.05
-        value.textContent = `${Math.round(100 * shares[name])}%`;
+        value.textContent = shareText(shares[name], shareSpread);
         updateStrategies();
       };
       slider.addEventListener("input", () => { pick(); compute(dragGrid); });
       slider.addEventListener("change", () => compute());
       strategies.append(row);
       strategySliders[name] = slider;
+      strategyValues[name] = value;
       if (name === "burial") {  // where they bury, below their slider
         burialRule = config.burial_rule;
         burialPhrases = Object.fromEntries(config.burial_rules.map(({ name, phrase }) => [name, phrase]));
@@ -1472,28 +1495,6 @@
       row.querySelectorAll("button")[options.findIndex(({ name }) => name === active)].classList.add("active");
       strategies.append(row);
       return row;
-    }
-    // How much the shares differ between elections. A drag shows one election, so the diagram
-    // changes once the slider is let go.
-    {
-      const row = document.createElement("div");
-      const value = document.createElement("output");
-      shareSpreadSlider = document.createElement("input");
-      row.className = "choices";
-      row.append(Object.assign(document.createElement("span"), { textContent: `${config.share_spread.label}:` }),
-                 shareSpreadSlider, value);
-      Object.assign(shareSpreadSlider, { type: "range", min: 0, max: config.share_spread.max,
-                                         step: config.share_spread.step, value: shareSpread,
-                                         title: config.share_spread.description });
-      const pick = () => {
-        shareSpread = Number(shareSpreadSlider.valueAsNumber.toFixed(2));
-        value.textContent = shareSpread > 0 ? `± ${Math.round(100 * shareSpread)} (at ${100 * shareSpreadAt}%)`
-          : "0 (same in all)";
-      };
-      shareSpreadSlider.addEventListener("input", pick);
-      shareSpreadSlider.addEventListener("change", () => compute());
-      strategies.append(row);
-      pick();
     }
     // The strength of the tilt of every strategy to the left, 0 at first: as many everywhere.
     {

@@ -270,18 +270,24 @@ TILT = {"label": "More strategic to the left", "description": "Tilt of every str
         "of the right one; 0 is the same share everywhere."}
 TILT_STEP = 0.25
 MAX_TILT = 5.0
-# How many vote strategically differs between elections too: the share of a strategy is random,
-# of a Beta distribution with the slider's as the mean. A slider sets its standard deviation
-# where the mean is SPREAD_SHARE, by SHARE_SPREAD_STEP to MAX_SHARE_SPREAD, SHARE_SPREAD at
+# The share of a strategy is the percent of its slider in every election, or it differs between
+# them, a row of buttons: random, of a Beta distribution with that percent as the mean. A slider
+# sets its standard deviation where the mean is SPREAD_SHARE, by SHARE_SPREAD_STEP to MAX_SHARE_SPREAD, SHARE_SPREAD at
 # first (as in the search, search/src/yeesearch/evaluate.py); elsewhere it is less, as
 # sqrt(mean (1 - mean)). The diagram is drawn from ELECTIONS equally likely elections: five
 # give the errors shown within about 0.4 points of the whole distribution's.
-SHARE_SPREADS = {"label": "Shares differ by election", "description": "How many voters vote strategically differs "
-                 "from election to election: the share of each strategy is random, its slider the mean, and this "
-                 "the standard deviation (of a mean of 30%; less near 0 and 100%). The diagram mixes the colours "
-                 "of five equally likely elections, from few strategic voters to many: a pure colour wins in "
-                 "all of them, a mixed one only in some. The errors are the means over the five. 0 is the same "
-                 "share in every election, which is also what a drag shows."}
+SHARE_RULES = {
+    "fixed": {"label": "Fixed %", "description": "The percent of each slider below is the share of the voters "
+              "who vote by the strategy, the same in every election."},
+    "random": {"label": "Random by election", "description": "How many voters vote strategically differs from "
+               "election to election: the share of each strategy is Beta distributed, the percent of its slider "
+               "the mean. The diagram mixes the colours of five equally likely elections, from few strategic "
+               "voters to many: a pure colour wins in all of them, a mixed one only in some. The errors are the "
+               "means over the five. A drag shows one election, of the means."},
+}
+SHARE_RULE = "random"
+SHARE_SPREADS = {"label": "Strategic shares", "description": "The standard deviation of the random shares, in "
+                 "percentage points: that of a mean of 30%, less near 0 and 100%. Each slider below shows its own."}
 SPREAD_SHARE = 0.3
 SHARE_SPREAD, MAX_SHARE_SPREAD, SHARE_SPREAD_STEP = 0.15, 0.25, 0.05
 ELECTIONS = 5
@@ -721,6 +727,8 @@ def config():
         "unsupported": UNSUPPORTED,
         "strategic_step": STRATEGIC_STEP,
         "tilt": {**TILT, "max": MAX_TILT, "step": TILT_STEP},
+        "share_rules": [{"name": name, **info} for name, info in SHARE_RULES.items()],
+        "share_rule": SHARE_RULE,
         "share_spread": {**SHARE_SPREADS, "value": SHARE_SPREAD, "max": MAX_SHARE_SPREAD, "step": SHARE_SPREAD_STEP,
                          "at": SPREAD_SHARE},
         "burial_rules": [{"name": name, **info} for name, info in BURIAL_RULES.items()],
@@ -931,7 +939,8 @@ def trim_winners(request: TrimRequest):
     own = request.frontrunners == "own" and (request.burial > 0 or request.compromise > 0)
     polls = [own_poll(method) for method in methods] if own else [POLL]
     x, y = request.median
-    voters = voters_at(frozenset().union(*(side(methods + polls, POLL, each).needs for each in held)), request.candidates, model, medians=[x, y])
+    needs = frozenset().union(*(side(methods + polls, POLL, each).needs for each in held))
+    voters = voters_at(needs, request.candidates, model, medians=[x, y])
     groups = {}  # the methods whose polls name the same two at this pixel: the poll of one is that of all
     for k in range(len(methods)):
         poll = polls[k if own else 0]
