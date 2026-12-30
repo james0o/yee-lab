@@ -112,7 +112,8 @@ search_3 = Unbeaten(ScoreComparisons(score_ballot), among=condorcet | dac)
 # the higher mean score of DAC's winner and the Condorcet winner of the score comparisons
 search_4 = Highest(Tally(score_ballot), among=dac | Unbeaten(ScoreComparisons(score_ballot)))
 FOUND = ("search_1", "search_2", "search_3", "search_4", "search_5", "search_6",  # those from 5 on are below d20
-         "search_7", "search_7_1", "search_7_2", "search_7_3", "search_8", "search_9", "search_10")
+         "search_7", "search_7_1", "search_7_2", "search_7_3", "search_8", "search_9", "search_10",
+         "search_11")
 
 star_two_round = Unbeaten(ScoreComparisons(score_ballot), among= score | two_round)
 finalists = Conditional(
@@ -192,6 +193,12 @@ search_9 = Conditional(
                        among=Highest(Weakest(ScoreComparisons(score_ballot)), n=2)),
 )
 search_10 = Conditional(WinnerComparison(mj, borda_of_3, equal=True), when_true=mj, when_false=minimax_score)
+# found by the same search with 40 % of the voters burying, not 30 %: a runoff on the scores of
+# each ballot between the winner of the graduated majority judgment and the candidate the most
+# voters have among their two best (d20); with another in the place of either it does worse. By J
+# ahead of minimax_score where more than some 30 % of the voters bury (0.0118 against 0.0131 at
+# 40 %), behind it where fewer do (0.0087 against 0.0076 at 20 %)
+search_11 = Unbeaten(ScoreComparisons(score_ballot), among=d20 | gmj)
 
 
 sun_two_round = Unbeaten(ScoreComparisons(score_ballot), among = finalists)
