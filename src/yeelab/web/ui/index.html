@@ -27,8 +27,8 @@
     .choices > span { font-size: .9rem; color: #666; }  /* row labels only, not KaTeX spans */
     .choices > label { font-size: .9rem; display: flex; align-items: center; gap: .3rem; cursor: pointer; }
     .choices input[type=checkbox] { accent-color: #222; margin: 0; }
-    #deviation, #spreadPower, #levels, #power, #strategies input { width: 12rem; accent-color: #222; }
-    #deviationValue, #spreadPowerValue, #levelsValue, #powerValue, #strategies output { font-size: .9rem; min-width: 6rem; }
+    #deviation, #spreadPower, #levels, #power, #powerWidth, #strategies input { width: 12rem; accent-color: #222; }
+    #deviationValue, #spreadPowerValue, #levelsValue, #powerValue, #powerWidthValue, #strategies output { font-size: .9rem; min-width: 6rem; }
     button { font: inherit; padding: .4rem .9rem; border: 1px solid #222; border-radius: 4px; background: #fff; cursor: pointer; }
     button.active { background: #222; color: #fff; }
     button:disabled { opacity: .35; cursor: default; }
@@ -68,6 +68,7 @@
         <summary>How the metrics are calculated</summary>
         <p>At every point x of the diagram, let d<sub>min</sub>(x) be the distance to the nearest candidate, d<sub>a</sub>(x) the distance to the candidate the method elects, r(x) = d<sub>a</sub>(x) − d<sub>min</sub>(x), and L the median distance between two candidates. The loss is ℓ(x) = r(x)/(r(x)+L): 0 where the nearest candidate wins, near 1 where a far one does. Points where no candidate wins (a Condorcet cycle) are no result and are left out. A draw (“show draws”) is a candidate drawn at random among those of the draw: the mean of their losses.</p>
         <p>The error e is the mean of ℓ over an area, and e<sub>random</sub> the same for a candidate drawn at random at every point (the mean of ℓ over the candidates). The table shows √(e / e<sub>random</sub>): 0% where the nearest candidate wins everywhere, 100% for no better than chance. It does so twice, with the same formula over two areas: the whole diagram, and the region around the candidates (dashed outline, “metrics region” under “Show on diagram”): the convex hull of the candidates and of the Voronoi vertices near them (where three cells or more meet), with a margin of a quarter of the deviation around it. Far from every candidate all methods agree, and those points dilute the whole-diagram error.</p>
+        <p>Where the shares of strategic voters differ by election, the areas are averaged over five equally likely elections.</p>
         <p>The error is computed once a candidate is dropped or a slider let go, not while dragging (—).</p>
         <p>After switching to another method, the last column shows how many times smaller (green, ↓) or larger (red, ↑) the error e is than with the method shown before, for the same candidates and voters.</p>
       </details>
@@ -90,6 +91,7 @@
       <div id="methods"></div>
       <div class="choices"><span>Score categories:</span><input type="range" id="levels" min="2" step="1"><output id="levelsValue"></output></div>
       <div class="choices"><span>Score power p:</span><input type="range" id="power"><output id="powerValue"></output></div>
+      <div class="choices"><span>Voters' p differ by:</span><input type="range" id="powerWidth"><output id="powerWidthValue"></output></div>
       <div class="choices"><span>Runoff tie weight:</span><input type="range" id="tieWeight"><output id="tieWeightValue"></output></div>
       <div class="choices"><span>Trim %:</span><input type="range" id="trim"><output id="trimValue"></output>
         <label title="Where the trimmed means of two or more candidates are exactly equal, a draw among them, hatched in their colours, instead of breaking the tie by the mean. They tie where they have the same median score and none of their voters is within the trim between two scores, which over whole areas towards a trim of 50. For Trimmed mean, Score 6 → 3 and Score 6 → 2, and in the winners-by-trim chart; not at 50, majority judgment, which has a tie-break of its own."><input type="checkbox" id="showDraws">show draws</label></div>
@@ -138,6 +140,8 @@
     const levelsValue = document.getElementById("levelsValue");
     const powerSlider = document.getElementById("power");
     const powerValue = document.getElementById("powerValue");
+    const powerWidthSlider = document.getElementById("powerWidth");
+    const powerWidthValue = document.getElementById("powerWidthValue");
     const tieWeightSlider = document.getElementById("tieWeight");
     const tieWeightValue = document.getElementById("tieWeightValue");
     const trimSlider = document.getElementById("trim");
@@ -210,6 +214,7 @@
     let fixedScoreLevels = {};  // method -> fixed category counts when no category slider applies
     let levels = 0;          // their number of scores on a ballot
     let power = 0;           // their part of the way is raised to this power
+    let powerWidth = 0;      // each voter to one of their own, lognormal around it: the width; 0 is one for all
     let tieWeightMethods = []; // methods with score comparisons in their runoff
     let tieWeight = 0;       // ordinal weight of voters who tie on score in a runoff
     let trimMethods = [];    // methods with a trimmed mean of the scores
@@ -224,6 +229,9 @@
     let strategySliders = {}; // strategy name -> its slider
     let tilt = 0;            // strength of the tilt of every strategy to the left: 0 is as many everywhere
     let tiltSlider = null;
+    let shareSpread = 0;     // the shares differ between elections: their standard deviation at a mean of
+    let shareSpreadAt = 0;   // shareSpreadAt; 0 is the same shares in every election
+    let shareSpreadSlider = null;
     let burialRule = null;   // where the burying voters bury
     let burialPhrases = {};  // burial rule -> what the status line says of the burying voters
     let burialRules = null;  // its row of buttons
@@ -406,6 +414,13 @@
     const UNIT = () => new DOMMatrix([1 / canvas.width, 0, 0, -1 / canvas.height, 0, 1]);
     const STRIPE = 20, TRIM_STRIPE = 14;  // canvas px of a stripe of a draw: the diagram, the chart
 
+    // The win regions of each election: one, or several where the shares of strategic voters are random.
+    function byElection(regions) {
+      const elections = [];
+      for (const region of regions) (elections[region.election ?? 0] ??= []).push(region);
+      return elections;
+    }
+
     function pathOfBoundaries(regions) {
       const path = new Path2D();
       const segments = new Map();
@@ -434,11 +449,15 @@
 
     function drawBoundaryOverlay() {
       if (!showBoundaries.checked || !regions) return;
-      if (!boundaryPath) boundaryPath = pathOfBoundaries(regions);
-      // the method's borders, solid dark
+      const elections = byElection(regions);
+      if (!boundaryPath) {
+        boundaryPath = new Path2D();
+        for (const each of elections) boundaryPath.addPath(pathOfBoundaries(each));
+      }
+      // the method's borders, solid dark, thinner where there are those of several elections
       ctx.setLineDash([]);
       ctx.strokeStyle = "#171717";
-      ctx.lineWidth = 2.5 / canvas.width;
+      ctx.lineWidth = (elections.length > 1 ? 1.2 : 2.5) / canvas.width;
       ctx.lineJoin = "round";
       ctx.stroke(boundaryPath);
       // the Voronoi borders over them, dashed black and white: seen on every colour, and
@@ -458,21 +477,44 @@
       ctx.setLineDash([]);
     }
 
+    // The win regions of one election.
+    function drawRegions(ctx, regions) {
+      ctx.save();
+      ctx.setTransform(canvas.width, 0, 0, -canvas.height, 0, canvas.height);  // unit square, y up
+      // A stroke in the fill colour covers the faint seams antialiasing leaves between neighbours.
+      ctx.lineWidth = 1.5 / canvas.width;
+      ctx.lineJoin = "round";
+      for (const { winner, path } of regions) {
+        // winner -1: Condorcet cycle, black; below: a draw, hatched
+        ctx.fillStyle = ctx.strokeStyle = fillOf(ctx, winner, STRIPE, UNIT());
+        ctx.fill(path, "evenodd");  // holes are further rings; even-odd ignores their orientation
+        ctx.stroke(path);
+      }
+      ctx.restore();
+    }
+
+    // The mean colour of equally likely elections, `paint(context, k)` drawing the k-th: each over
+    // those before with the opacity 1 / (k + 1) leaves every one the same part. They are drawn
+    // apart first, as a stroke over a fill would show twice if both let the colour below through.
+    const layer = Object.assign(document.createElement("canvas"), { width: canvas.width, height: canvas.height });
+    function mix(ctx, count, paint) {
+      if (count === 1) return paint(ctx, 0);
+      const apart = layer.getContext("2d");
+      ctx.save();
+      for (let k = 0; k < count; k++) {
+        apart.clearRect(0, 0, layer.width, layer.height);
+        paint(apart, k);
+        ctx.globalAlpha = 1 / (k + 1);
+        ctx.drawImage(layer, 0, 0);
+      }
+      ctx.restore();
+    }
+
     function draw() {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       if (regions) {
-        ctx.save();
-        ctx.setTransform(canvas.width, 0, 0, -canvas.height, 0, canvas.height);  // unit square, y up
-        // A stroke in the fill colour covers the faint seams antialiasing leaves between neighbours.
-        ctx.lineWidth = 1.5 / canvas.width;
-        ctx.lineJoin = "round";
-        for (const { winner, path } of regions) {
-          // winner -1: Condorcet cycle, black; below: a draw, hatched
-          ctx.fillStyle = ctx.strokeStyle = fillOf(ctx, winner, STRIPE, UNIT());
-          ctx.fill(path, "evenodd");  // holes are further rings; even-odd ignores their orientation
-          ctx.stroke(path);
-        }
-        ctx.restore();
+        const elections = byElection(regions);
+        mix(ctx, elections.length, (ctx, k) => drawRegions(ctx, elections[k]));
       }
       densityCanvas.style.visibility = showDensity ? "visible" : "hidden";  // the part around the square
       if (showDensity) {  // the part of the voter density inside the square
@@ -791,8 +833,8 @@
     let trimInFlight = false;
     let overSquare = false;  // the pointer is over the square
     let squareBox = null;    // {left, top, side} of the square in the joint box, from layout()
-    const trimKey = pixel => JSON.stringify([candidates, distribution, deviation, spreadPower, power, shares,
-                                             tilt, burialRule, frontrunners, showDraws.checked, pixel]);
+    const trimKey = pixel => JSON.stringify([candidates, distribution, deviation, spreadPower, power, powerWidth,
+                                             shares, shareSpread, tilt, burialRule, frontrunners, showDraws.checked, pixel]);
 
     // The chart follows the pointer, to the lower right of its crosshair; to the left of it where
     // it would leave the square on the right, and above it where it would leave it below. The
@@ -836,7 +878,8 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             candidates, median: pixel.map(k => (k + 0.5) / pixels), distribution, deviation,
-            spread_power: spreadPower, power, ...shares, tilt, burial_rule: burialRule, frontrunners,
+            spread_power: spreadPower, power, power_width: powerWidth, ...shares, share_spread: shareSpread, tilt,
+            burial_rule: burialRule, frontrunners,
             draws: showDraws.checked,
           }),
         });
@@ -856,7 +899,8 @@
       const ctx = trimCanvas.getContext("2d");
       const [width, height] = [trimCanvas.width, trimCanvas.height];
       const [left, right, top, bottom] = [64, 60, 16, 100];  // canvas px around the plot
-      const { trims, rows, pixel, ms } = trimAnswer;
+      const { trims, pixel, ms } = trimAnswer;
+      const elections = byElection(trimAnswer.rows), rows = elections[0];
       const last = trims.length - 1;  // 50: majority judgment, a column apart
       const gap = 10;
       const cell = (width - left - right - gap) / trims.length;
@@ -869,11 +913,11 @@
       ctx.textAlign = "right";
       rows.forEach((row, r) => {
         const y = top + (rows.length - 1 - r) * band;  // the first row at the bottom
-        row.winners.forEach((winner, k) => {
+        mix(ctx, elections.length, (ctx, election) => elections[election][r].winners.forEach((winner, k) => {
           ctx.fillStyle = fillOf(ctx, winner, TRIM_STRIPE);  // winner -1: no one; below: a draw, hatched
           // a hair wider, so that neighbouring columns of a colour meet without a seam
           ctx.fillRect(at(k), y + 3, cell + (k < last - 1 ? 0.6 : 0), band - 6);
-        });
+        }));
         ctx.fillStyle = "#666";
         ctx.fillText(String(row.levels), left - 14, y + band / 2);
       });
@@ -902,9 +946,10 @@
         ctx.setLineDash([]);
       }
       const median = pixel.map(k => ((k + 0.5) / pixels).toFixed(3)).join(", ");
-      const draws = rows.some(row => row.winners.some(winner => winner < -1)) ? " · hatched: a draw" : "";
+      const draws = trimAnswer.rows.some(row => row.winners.some(winner => winner < -1)) ? " · hatched: a draw" : "";
       trimText.textContent = `Winners for the voters with median (${median}), by trim; rows: the Score ballot `
-        + `of 6 counted in 2, 3 and 6 categories${draws} · ${ms} ms`;
+        + `of 6 counted in 2, 3 and 6 categories${elections.length > 1 ? ", mixed over the elections" : ""}`
+        + `${draws} · ${ms} ms`;
     }
 
     // Place the square and the strip so that the strip's 0 and 1 line up with the square's edges.
@@ -997,9 +1042,11 @@
       const part = shift();
       const asked = settings(), sliders = [deviation, levels, power, tieWeight, applied(), trim, spreadPower];
       const leaning = tilt;
+      const width = powerWidth;
+      const differing = measured ? shareSpread : 0;  // a drag shows one election: several take longer
       const draws = drawn();
-      const key = JSON.stringify([candidates, distribution, deviation, spreadPower, levels, power,
-                                  tieWeight, trim, draws, shares, leaning, burialRule, frontrunners, part]);
+      const key = JSON.stringify([candidates, distribution, deviation, spreadPower, levels, power, width,
+                                  tieWeight, trim, draws, shares, differing, leaning, burialRule, frontrunners, part]);
       if (grid === finalGrid) message.textContent = `Computing ${labels[method]}…`;
       const start = performance.now();
       try {
@@ -1008,7 +1055,8 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             candidates, method, distribution, deviation, spread_power: spreadPower, levels, power,
-            tie_weight: tieWeight, trim, draws, ...sliders[4], tilt: leaning, burial_rule: burialRule,
+            power_width: width, tie_weight: tieWeight, trim, draws, ...sliders[4], share_spread: differing,
+            tilt: leaning, burial_rule: burialRule,
             frontrunners, grid,
             pixel_median: part > 0 ? "geometric" : "marginal", shift: part,
             metrics: measured, overlay: measured || showBoundaries.checked,
@@ -1017,15 +1065,13 @@
         if (!response.ok) throw new Error(await response.text());
         const answer = await response.json();
         if (asked === settings()) {
-          regions = answer.regions.map(({ winner, polygons }) => ({
-            winner, polygons, path: toPath(polygons),
-          }));
+          regions = answer.regions.map(region => ({ ...region, path: toPath(region.polygons) }));
           voronoiBoundaries = answer.overlays.voronoi_boundaries ?? [];
           focusOutline = answer.overlays.focus;
           boundaryPath = null;
           draw();
           describe(...sliders.slice(0, 6), Math.round(performance.now() - start), Math.round(answer.ms), leaning,
-                   draws);
+                   draws, width, differing);
           let errors = null;  // a coarse drag has none, and is not compared
           if (measured) {
             errors = [answer.metrics.diagram.relative, answer.metrics.region.relative];
@@ -1070,15 +1116,28 @@
       }
     }
 
+    // The powers of two thirds of the voters: a standard deviation of their logarithm to either side.
+    const powerRange = (power, width) =>
+      [-width, width].map(shift => (power * Math.exp(shift)).toFixed(2)).join("–");
+
+    // A share of strategic voters, with its standard deviation between elections: `spread` at the
+    // mean shareSpreadAt, and as sqrt(mean (1 - mean)) elsewhere (app.py, elections).
+    function shareText(share, spread) {
+      const deviation = spread * Math.sqrt(share * (1 - share) / (shareSpreadAt * (1 - shareSpreadAt)));
+      const points = Math.round(100 * deviation);
+      return `${Math.round(100 * share)}%${points > 0 ? ` ± ${points}` : ""}`;
+    }
+
     // What the diagram shows, and how long it took (round trip, and computing it on the backend).
-    function describe(deviation, levels, power, tieWeight, applies, trim, total, server, leaning, draws) {
+    function describe(deviation, levels, power, tieWeight, applies, trim, total, server, leaning, draws,
+                      width, differing) {
       const tail = ` · ${candidates.length} candidates · ${total} ms (${server} ms computing)`;
       let name = labels[method];
       if (scorePowerMethods.includes(method)) {
         const fixed = !scoreLevelMethods.includes(method);
         const categories = fixed ? fixedScoreLevels[method].join(", ") : levels;
         name += `, ${categories} categories${categories === 2 ? " (approval)" : ""}${fixed ? " (fixed)" : ""}`;
-        name += `, p = ${power.toFixed(2)}`;
+        name += `, p = ${power.toFixed(2)}${width > 0 ? ` (${powerRange(power, width)})` : ""}`;
       }
       if (tieWeightMethods.includes(method))
         name += `, runoff tie weight = ${tieWeight.toFixed(2)}`;
@@ -1088,7 +1147,7 @@
       for (const [strategy, share] of Object.entries(applies)) {
         const others = applies[strategyOf[strategy]] > 0 ? "of the others " : "";
         const phrase = strategy === "burial" ? burialPhrases[burialRule] : strategyPhrases[strategy];
-        if (share > 0) name += ` · ${Math.round(100 * share)}% ${others}${phrase}`;
+        if (share > 0) name += ` · ${shareText(share, differing)} ${others}${phrase}`;
       }
       if (polled(applies) && pollPhrases[frontrunners]) name += ` · ${pollPhrases[frontrunners]}`;
       if (leaning > 0 && Object.values(applies).some(share => share > 0))
@@ -1210,7 +1269,7 @@
     function pickMethod(name) {
       method = name;
       levelsSlider.disabled = !scoreLevelMethods.includes(method);
-      powerSlider.disabled = !scorePowerMethods.includes(method);
+      powerSlider.disabled = powerWidthSlider.disabled = !scorePowerMethods.includes(method);
       tieWeightSlider.disabled = !tieWeightMethods.includes(method);
       trimSlider.disabled = !trimMethods.includes(method);
       updateStrategies();
@@ -1222,6 +1281,7 @@
         slider.disabled = method === "voronoi" || (unsupported[name] ?? []).includes(method);
       // the tilt only where some voters vote strategically
       if (tiltSlider) tiltSlider.disabled = !Object.values(applied()).some(share => share > 0);
+      if (shareSpreadSlider) shareSpreadSlider.disabled = !Object.values(applied()).some(share => share > 0);
       // and where they bury only where some do
       if (burialRules)
         for (const button of burialRules.querySelectorAll("button")) button.disabled = !(applied().burial > 0);
@@ -1327,8 +1387,22 @@
       "the closest to the power p: 1 is in proportion to the distance; above 1 the top scores stay " +
       "with the candidates near the closest (with two categories the voter approves those beyond " +
       "2^(-1/p) of the way, not halfway). For Score only.";
-    powerSlider.addEventListener("input", () => { pickPower(); compute(dragGrid); });
+    powerSlider.addEventListener("input", () => { pickPower(); pickPowerWidth(); compute(dragGrid); });
     powerSlider.addEventListener("change", () => compute());
+    // The width slider gives every voter a power of their own. Its text depends on the power slider too.
+    function pickPowerWidth() {
+      powerWidth = Number(powerWidthSlider.valueAsNumber.toFixed(2));
+      powerWidthValue.textContent = powerWidth === 0 ? "0 (one p for all)"
+        : `${powerWidth.toFixed(2)} (${powerRange(power, powerWidth)})`;
+    }
+    Object.assign(powerWidthSlider, {
+      min: 0, max: config.power_width.max, step: config.power_width.step, value: config.power_width.value,
+    });
+    powerWidthSlider.title = "Every voter has a power p of their own, wherever they are: lognormal, the slider above " +
+      "its median and this the standard deviation of its logarithm. In brackets the powers of two thirds of the " +
+      "voters. 0 is one power for all. For the methods of the power slider only.";
+    powerWidthSlider.addEventListener("input", () => { pickPowerWidth(); compute(dragGrid); });
+    powerWidthSlider.addEventListener("change", () => compute());
     Object.assign(tieWeightSlider, {
       min: 0, max: 1, step: config.tie_weight_step, value: config.tie_weight,
     });
@@ -1354,6 +1428,8 @@
       + "the score they give it, before the mean: 0 is Score, 50 majority judgment.";
     trimSlider.addEventListener("input", () => { pickTrim(); compute(dragGrid); });
     trimSlider.addEventListener("change", () => compute());
+    shareSpread = config.share_spread.value;
+    shareSpreadAt = config.share_spread.at;
     // A slider for the share of the voters of each strategy, 0 at first: every voter sincere. Each
     // recomputes like the others.
     strategyPhrases = Object.fromEntries(config.strategies.map(({ name, phrase }) => [name, phrase]));
@@ -1396,6 +1472,28 @@
       row.querySelectorAll("button")[options.findIndex(({ name }) => name === active)].classList.add("active");
       strategies.append(row);
       return row;
+    }
+    // How much the shares differ between elections. A drag shows one election, so the diagram
+    // changes once the slider is let go.
+    {
+      const row = document.createElement("div");
+      const value = document.createElement("output");
+      shareSpreadSlider = document.createElement("input");
+      row.className = "choices";
+      row.append(Object.assign(document.createElement("span"), { textContent: `${config.share_spread.label}:` }),
+                 shareSpreadSlider, value);
+      Object.assign(shareSpreadSlider, { type: "range", min: 0, max: config.share_spread.max,
+                                         step: config.share_spread.step, value: shareSpread,
+                                         title: config.share_spread.description });
+      const pick = () => {
+        shareSpread = Number(shareSpreadSlider.valueAsNumber.toFixed(2));
+        value.textContent = shareSpread > 0 ? `± ${Math.round(100 * shareSpread)} (at ${100 * shareSpreadAt}%)`
+          : "0 (same in all)";
+      };
+      shareSpreadSlider.addEventListener("input", pick);
+      shareSpreadSlider.addEventListener("change", () => compute());
+      strategies.append(row);
+      pick();
     }
     // The strength of the tilt of every strategy to the left, 0 at first: as many everywhere.
     {
@@ -1448,6 +1546,7 @@
     pickSpreadPower();
     pickLevels();
     pickPower();
+    pickPowerWidth();
     pickTrim();
     pickMethod(null);  // none yet: the categories and power sliders wait for Score
     updatePixelMedians();

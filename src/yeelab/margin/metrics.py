@@ -163,6 +163,9 @@ def voronoi_agreement(candidates, points, winner, deviation, cycles="skip"):
     candidates less than e does, and e_random > 0 for two candidates or more. All three in
     percent.
 
+    On a grid of `points` (X, Y, 2) the winners may be those of several equally likely
+    elections (E, X, Y): the means are then over all of them.
+
     With cycles="worst" a cycle is the worst result instead: its points stay in the diagram
     with the loss of the farthest candidate, so that a method cannot leave out the points it
     decides badly (yee-search scores the methods it generates so)."""
@@ -177,9 +180,10 @@ def voronoi_agreement(candidates, points, winner, deviation, cycles="skip"):
     points = np.ascontiguousarray(points, dtype=np.float64)
     if points.ndim != 3 or min(points.shape[:2]) < 2:  # not a grid: by the arrays
         return _agreement_of_arrays(candidates, points, winner, deviation, scale, cycles)
-    sums = _agreement(points, candidates, np.ascontiguousarray(winner, dtype=np.int64), scale,
-                      np.ascontiguousarray(focus_hull(candidates, deviation), dtype=np.float64),
-                      FOCUS_ROUND * deviation, *_axis_weights(points), cycles == "worst")
+    hull = np.ascontiguousarray(focus_hull(candidates, deviation), dtype=np.float64)
+    elections = np.ascontiguousarray(winner, dtype=np.int64).reshape(-1, *points.shape[:2])
+    sums = sum(_agreement(points, candidates, each, scale, hull, FOCUS_ROUND * deviation, *_axis_weights(points),
+                          cycles == "worst") for each in elections)
     return {name: _scores_of_sums(*sums[k]) for k, name in enumerate(("diagram", "region"))}
 
 

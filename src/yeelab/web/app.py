@@ -17,6 +17,7 @@ import numpy as np
 from fastapi import FastAPI, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
+from scipy.special import betainc, betaincinv
 
 from yeelab.build import (D21, Bullet, Burial, Coarse, Compromise, Drawn, Highest, Score, ScoreComparisons, Tally,
                            Winner)
@@ -67,6 +68,10 @@ assert DEVIATION in DEVIATIONS
 SCORE_LEVELS = 6
 MAX_LEVELS = 11
 MIN_POWER, MAX_POWER, POWER_STEP = 1.0, 2.0, 0.05
+# Every voter has a power p of their own, lognormal around the slider's: the standard deviation
+# of its logarithm (Model.power_width) that the UI starts with, that of the search
+# (search/src/yeesearch/configs.py); 0 is one power for all.
+POWER_WIDTH, MAX_POWER_WIDTH, POWER_WIDTH_STEP = 0.3, 0.6, 0.05
 TIE_WEIGHT = 0.0
 TIE_WEIGHT_STEP = 0.05
 # The trim slider of the trimmed means: the percent of the voters taken off each end,
@@ -265,6 +270,41 @@ TILT = {"label": "More strategic to the left", "description": "Tilt of every str
         "of the right one; 0 is the same share everywhere."}
 TILT_STEP = 0.25
 MAX_TILT = 5.0
+# How many vote strategically differs between elections too: the share of a strategy is random,
+# of a Beta distribution with the slider's as the mean. A slider sets its standard deviation
+# where the mean is SPREAD_SHARE, by SHARE_SPREAD_STEP to MAX_SHARE_SPREAD, SHARE_SPREAD at
+# first (as in the search, search/src/yeesearch/evaluate.py); elsewhere it is less, as
+# sqrt(mean (1 - mean)). The diagram is drawn from ELECTIONS equally likely elections: five
+# give the errors shown within about 0.4 points of the whole distribution's.
+SHARE_SPREADS = {"label": "Shares differ by election", "description": "How many voters vote strategically differs "
+                 "from election to election: the share of each strategy is random, its slider the mean, and this "
+                 "the standard deviation (of a mean of 30%; less near 0 and 100%). The diagram mixes the colours "
+                 "of five equally likely elections, from few strategic voters to many: a pure colour wins in "
+                 "all of them, a mixed one only in some. The errors are the means over the five. 0 is the same "
+                 "share in every election, which is also what a drag shows."}
+SPREAD_SHARE = 0.3
+SHARE_SPREAD, MAX_SHARE_SPREAD, SHARE_SPREAD_STEP = 0.15, 0.25, 0.05
+ELECTIONS = 5
+
+
+def elections(shares: dict[str, float], spread: float) -> list[dict[str, float]]:
+    """The `shares` of the strategies in ELECTIONS equally likely elections, from the fewest
+    strategic voters to the most, where they are Beta distributed with the means `shares` and
+    the spread of SHARE_SPREADS: the mean of every fifth of the distribution, so that theirs
+    is `shares`. An election with more voters of one strategy has more of all. Just `shares`
+    where nothing is random."""
+    if spread == 0 or all(share in (0, 1) for share in shares.values()):
+        return [shares]
+    total = SPREAD_SHARE * (1 - SPREAD_SHARE) / spread**2 - 1  # of the two parameters
+
+    def fifths(mean):
+        if mean in (0, 1):
+            return [mean] * ELECTIONS
+        a, b = mean * total, (1 - mean) * total
+        cuts = betaincinv(a, b, np.arange(ELECTIONS + 1) / ELECTIONS)
+        return (ELECTIONS * mean * np.diff(betainc(a + 1, b, cuts))).tolist()
+
+    return [dict(zip(shares, each)) for each in zip(*map(fifths, shares.values()))]
 
 
 def strategic(method: Winner, shares: dict[str, float], tilt: float = 0.0, burial_rule: str = BURIAL_RULE,
@@ -535,6 +575,7 @@ class DiagramRequest(BaseModel):
     spread_power: SpreadPower = SPREAD_POWER
     levels: int = Field(SCORE_LEVELS, ge=2, le=MAX_LEVELS)  # SCORES only
     power: float = Field(SCORE_POWER, ge=MIN_POWER, le=MAX_POWER)  # SCORES only
+    power_width: float = Field(0.0, ge=0, le=MAX_POWER_WIDTH)  # of the voters' own powers (POWER_WIDTH)
     tie_weight: float = Field(TIE_WEIGHT, ge=0, le=1)  # ScoreComparisons only
     trim: float = Field(TRIM, ge=0, le=MAX_TRIM)  # trimmed means only
     draws: bool = False  # DRAW_METHODS only: an exact tie of the trimmed means is a draw (_drawn)
@@ -543,6 +584,7 @@ class DiagramRequest(BaseModel):
     burial: float = Field(0.0, ge=0, le=1)
     compromise: float = Field(0.0, ge=0, le=1)
     tilt: float = Field(0.0, ge=0, le=MAX_TILT)  # of every strategy, to the left (TILT)
+    share_spread: float = Field(0.0, ge=0, le=MAX_SHARE_SPREAD)  # between elections (SHARE_SPREADS)
     burial_rule: BurialRule = BURIAL_RULE  # where the burying voters bury
     frontrunners: Frontrunners = FRONTRUNNERS  # the poll that names who they and the compromising ones vote against
     grid: int = Field(FINAL_GRID, ge=32, le=512)
@@ -586,6 +628,7 @@ def _warm_up():
         for method in WARM:
             regions(method, CANDIDATES, model, 32)
     regions(DIAGRAMS[0], CANDIDATES, Model("beta", DEVIATION, SPREAD), 32, "geometric")
+    regions("score", CANDIDATES, Model("beta", DEVIATION, SPREAD, power_width=POWER_WIDTH), 32, "geometric")
     # the kernels of the score shares of strategic voters: STAR reads them all
     regions(Burial(Compromise(MARGINS["star"], 0.5), 0.5), CANDIDATES, Model("beta", DEVIATION, SPREAD), 32)
     # the kernel of the comparison with the Voronoi diagram
@@ -665,6 +708,7 @@ def config():
         "min_power": MIN_POWER,
         "max_power": MAX_POWER,
         "power_step": POWER_STEP,
+        "power_width": {"value": POWER_WIDTH, "max": MAX_POWER_WIDTH, "step": POWER_WIDTH_STEP},
         "tie_weight": TIE_WEIGHT,
         "tie_weight_step": TIE_WEIGHT_STEP,
         "trims": TRIM_METHODS,
@@ -677,6 +721,8 @@ def config():
         "unsupported": UNSUPPORTED,
         "strategic_step": STRATEGIC_STEP,
         "tilt": {**TILT, "max": MAX_TILT, "step": TILT_STEP},
+        "share_spread": {**SHARE_SPREADS, "value": SHARE_SPREAD, "max": MAX_SHARE_SPREAD, "step": SHARE_SPREAD_STEP,
+                         "at": SPREAD_SHARE},
         "burial_rules": [{"name": name, **info} for name, info in BURIAL_RULES.items()],
         "burial_rule": BURIAL_RULE,
         "polls": [{"name": name, **info} for name, info in POLLS.items()],
@@ -696,13 +742,16 @@ def diagram_regions(request: DiagramRequest):
     candidates), which a method of DRAW_METHODS has with `draws`. `bullet` of the voters
     bullet vote, and of the others `burial` bury, where `burial_rule` says, and `compromise`
     compromise (strategic), more of them to the left by `tilt`, against the two that the
-    poll `frontrunners` names. metrics is null unless
+    poll `frontrunners` names. With a `share_spread` those shares are random, and the regions
+    are those of ELECTIONS equally likely elections (elections), each with the number
+    "election" of its own from 0, the metrics the means over them. metrics is null unless
     `metrics`, and the overlays have no voronoi_boundaries unless `overlay`. focus is always
     there: the border of the region that the metrics of "region" average over,
     [x0, y0, x1, y1, ...] counter-clockwise."""
     start = time.perf_counter()
     spread = _spread_rule(request.spread_power) if request.distribution == "beta" else None
-    model = Model(request.distribution, request.deviation, spread)
+    scored = request.method in SCORE_POWER_METHODS
+    model = Model(request.distribution, request.deviation, spread, power_width=request.power_width if scored else 0.0)
     if request.method in SCORE_METHODS or request.method in SCORE_COMPARISON_METHODS:
         method = _trim_settings(MARGINS[request.method], request.trim)
         method = _score_ballot_settings(method, request.levels, request.power)
@@ -713,17 +762,22 @@ def diagram_regions(request: DiagramRequest):
     else:
         method = request.method
     shares = {name: getattr(request, name) for name in STRATEGIES}
+    held = [method]  # in each election
     if method != "voronoi" and any(shares.values()):
         method = MARGINS[method] if isinstance(method, str) else method
-        method = strategic(method, shares, request.tilt, request.burial_rule, _poll(request.frontrunners, method))
-    shapes, points, winner, _ = diagram(
-        method, request.candidates, model, request.grid, request.pixel_median, request.shift
-    )
+        held = [strategic(method, each, request.tilt, request.burial_rule, _poll(request.frontrunners, method))
+                for each in elections(shares, request.share_spread)]
+    kept, cells, winner = {}, [], []
+    for election, each in enumerate(held):
+        shapes, points, elected, _ = diagram(each, request.candidates, model, request.grid, request.pixel_median,
+                                             request.shift, kept)
+        cells += [{**cell, "election": election} for cell in shapes] if len(held) > 1 else shapes
+        winner.append(elected)
     focus = focus_outline(request.candidates, request.deviation)
-    payload = {"regions": shapes, "metrics": None,
+    payload = {"regions": cells, "metrics": None,
                "overlays": {"focus": np.round(focus, 5).ravel().tolist()}}
     if request.metrics:
-        payload["metrics"] = voronoi_agreement(request.candidates, points, winner, request.deviation)
+        payload["metrics"] = voronoi_agreement(request.candidates, points, np.stack(winner), request.deviation)
     if request.overlay:  # [x0, y0, x1, y1] per segment
         # the Voronoi diagram is drawn with its own borders; the others with the exact ones,
         # which its traced borders only miss next to a point where three meet
@@ -835,10 +889,12 @@ class TrimRequest(BaseModel):
     deviation: float = DEVIATION
     spread_power: SpreadPower = SPREAD_POWER
     power: float = Field(SCORE_POWER, ge=MIN_POWER, le=MAX_POWER)
+    power_width: float = Field(0.0, ge=0, le=MAX_POWER_WIDTH)
     bullet: float = Field(0.0, ge=0, le=1)
     burial: float = Field(0.0, ge=0, le=1)
     compromise: float = Field(0.0, ge=0, le=1)
     tilt: float = Field(0.0, ge=0, le=MAX_TILT)
+    share_spread: float = Field(0.0, ge=0, le=MAX_SHARE_SPREAD)
     burial_rule: BurialRule = BURIAL_RULE
     frontrunners: Frontrunners = FRONTRUNNERS
     draws: bool = False  # an exact tie of the trimmed means is a draw (_drawn)
@@ -853,36 +909,42 @@ class TrimRequest(BaseModel):
 def trim_winners(request: TrimRequest):
     """The winner of each row of TRIM_ROWS at every trim of TRIMS for the voters with
     the median `median`, sincere or strategic as the sliders say: {"trims": [...], "rows":
-    [{"name": ..., "levels": ..., "winners": [...]}], "ms": ...}. At MAX_TRIM a row is the
+    [{"name": ..., "levels": ..., "election": 0, "winners": [...]}], "ms": ...}, those of each
+    election one after another where the shares are random (elections). At MAX_TRIM a row is the
     median, majority judgment on its ballot. With `draws` a winner below -1 is a draw
     (voting.draw) of the trimmed means, but for majority judgment."""
     start = time.perf_counter()
     spread = _spread_rule(request.spread_power) if request.distribution == "beta" else None
-    model = Model(request.distribution, request.deviation, spread)
+    model = Model(request.distribution, request.deviation, spread, power_width=request.power_width)
     methods = [_score_ballot_settings(_trim_settings(MARGINS[name], trim), levels, request.power)
                for name, levels in TRIM_ROWS for trim in TRIMS]
     if request.draws:
         methods = [_drawn(method) for method in methods]
     shares = {name: getattr(request, name) for name in STRATEGIES}
 
-    def side(methods, poll):
+    held = elections(shares, request.share_spread)
+
+    def side(methods, poll, shares):
         return strategic(_Side(tuple(methods)), shares, request.tilt, request.burial_rule, poll,
                          BLOCKS | {"burial": _SideBurial})
 
     own = request.frontrunners == "own" and (request.burial > 0 or request.compromise > 0)
     polls = [own_poll(method) for method in methods] if own else [POLL]
     x, y = request.median
-    voters = voters_at(side(methods + polls, POLL).needs, request.candidates, model, medians=[x, y])
+    voters = voters_at(frozenset().union(*(side(methods + polls, POLL, each).needs for each in held)), request.candidates, model, medians=[x, y])
     groups = {}  # the methods whose polls name the same two at this pixel: the poll of one is that of all
     for k in range(len(methods)):
         poll = polls[k if own else 0]
         named = poll.select(voters)[0][0, 1].tobytes() if own else None
         groups.setdefault(named, (poll, []))[1].append(k)
-    winners = np.empty(len(methods), dtype=np.int64)
+    winners = np.empty((len(held), len(methods)), dtype=np.int64)
     for poll, indices in groups.values():
-        winners[indices] = side([methods[k] for k in indices], poll).evaluate(voters)[0][0, 1]
-    rows = [{"name": name, "levels": levels, "winners": winners[k * len(TRIMS):(k + 1) * len(TRIMS)].tolist()}
-            for k, (name, levels) in enumerate(TRIM_ROWS)]
+        for election, each in enumerate(held):
+            chosen = side([methods[k] for k in indices], poll, each)
+            winners[election, indices] = chosen.evaluate(voters)[0][0, 1]
+    rows = [{"name": name, "levels": levels, "election": election,
+             "winners": winners[election, k * len(TRIMS):(k + 1) * len(TRIMS)].tolist()}
+            for election in range(len(held)) for k, (name, levels) in enumerate(TRIM_ROWS)]
     return {"trims": list(TRIMS), "rows": rows, "ms": round(1000 * (time.perf_counter() - start), 1)}
 
 

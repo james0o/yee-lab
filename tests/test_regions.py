@@ -22,7 +22,8 @@ from yeelab.margin.regions import MARGINS, grid, nearest, regions, voronoi_borde
 from yeelab.build.methods import FOUND
 from yeelab.margin.shares import Model, first_choice_shares, ranking_shares, score_comparison_shares, unscored_shares
 from yeelab.voting import CYCLE, irv_rounds
-from yeelab.web.app import DIAGRAMS, MAX_TILT, TILT_STEP, _score_ballot_settings, _score_ballots, app
+from yeelab.web.app import (DIAGRAMS, ELECTIONS, MAX_TILT, TILT_STEP, _score_ballot_settings, _score_ballots, app,
+                            elections)
 
 from references import TESTED_METHODS
 
@@ -910,3 +911,28 @@ def test_api_lists_every_method_once_in_its_group():
     assert listed == list(MARGINS) and len(set(listed)) == len(listed)
     assert [group["label"] for group in config["groups"]] == list(GROUPS)
     assert GROUPS["Found by search"] == FOUND and GROUPS["Sketches (built by hand)"] == SKETCHES
+
+
+def test_powers_and_strategic_shares_can_be_random():
+    """The voters' own powers reach the model, and shares that differ between elections are several
+    diagrams, each of its own shares, whose errors are averaged; the means of the shares stay."""
+    client = TestClient(app)
+    request = {"candidates": CANDIDATES.tolist(), "method": "score", "grid": 32, "pixel_median": "marginal",
+               "power_width": 0.3, "burial": 0.3, "compromise": 0.1}
+    held = elections({"bullet": 0.0, "burial": 0.3, "compromise": 0.1}, 0.15)
+    shares = np.array([list(each.values()) for each in held])
+    assert len(held) == ELECTIONS and (np.diff(shares[:, 1:], axis=0) > 0).all()
+    np.testing.assert_allclose(shares.mean(axis=0), [0, 0.3, 0.1])
+    assert 0.13 < shares[:, 1].std() < 0.15
+    answer = client.post("/api/regions", json={**request, "share_spread": 0.15}).json()
+    model, errors = Model("beta", 0.2, "rms", power_width=0.3), []
+    for k, each in enumerate(held):
+        shown = [cell for cell in answer["regions"] if cell["election"] == k]
+        method = Burial(Compromise(MARGINS["score"], each["compromise"]), each["burial"])
+        expected = regions(method, CANDIDATES.tolist(), model, 32)
+        assert [{**cell, "election": k} for cell in json.loads(json.dumps(expected))] == shown
+        errors.append(client.post("/api/regions", json={**request, **each}).json()["metrics"]["region"]["error"])
+    assert answer["metrics"]["region"]["error"] == pytest.approx(np.mean(errors))
+    trims = client.post("/api/trims", json={"candidates": CANDIDATES.tolist(), "median": [0.4, 0.5], "burial": 0.3,
+                                            "share_spread": 0.15}).json()
+    assert [row["election"] for row in trims["rows"]] == sorted([*range(ELECTIONS)] * 3)

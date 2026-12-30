@@ -198,14 +198,17 @@ def _ordered(needs: frozenset[Share]) -> set[Scored]:
     return {share.scored for share in needs if isinstance(share, Ballots)}
 
 
-def winners(method: str | Winner, candidates, model: Model, size: int):
+def winners(method: str | Winner, candidates, model: Model, size: int, kept: dict | None = None):
     """(coordinates (G,), winner (G, G), margin (G, G)) with G = size + 2 on the grid();
     [i, j] is the point (coordinates[i], coordinates[j]). `method` is a key of MARGINS
-    or a built method itself."""
+    or a built method itself. `kept` holds the voters by the shares needed: given to several
+    methods on the same candidates, model and size, those that need the same share them."""
     rule = MARGINS[method] if isinstance(method, str) else method
-    coords = grid(size, model.pixels)[0]
+    coords, kept = grid(size, model.pixels)[0], {} if kept is None else kept
+    if rule.needs not in kept:
+        kept[rule.needs] = voters(rule.needs, candidates, model, size)
     # shared: a part the method holds several times is evaluated once (build/shared.py)
-    return coords, *shared(rule).evaluate(voters(rule.needs, candidates, model, size))
+    return coords, *shared(rule).evaluate(kept[rule.needs])
 
 
 def _ring(points):
@@ -373,8 +376,8 @@ def voronoi_borders(candidates, model: Model | None, size: int, pixel_median: Pi
 
 
 def diagram(method: str | Winner, candidates, model: Model | None, size: int,
-            pixel_median: PixelMedian = PIXEL_MEDIAN, shift: float = 1.0):
-    """Return the win regions and the winner grid with its represented points."""
+            pixel_median: PixelMedian = PIXEL_MEDIAN, shift: float = 1.0, kept: dict | None = None):
+    """Return the win regions and the winner grid with its represented points. `kept`: see winners()."""
     moved = pixel_median == "geometric" and model is not None and model.distribution == "beta"
     coords = (grid(size, model.pixels)[0] if model is not None else
               np.concatenate([[0.0], (np.arange(size) + 0.5) / size, [1.0]]))
@@ -386,11 +389,11 @@ def diagram(method: str | Winner, candidates, model: Model | None, size: int,
         keep, points = geometric_grid(model, size, shift)
         winner, margin = nearest(candidates, points)
         return contour_regions(coords[keep], winner, margin, points), points, winner, margin
-    coords, winner, margin = winners(method, candidates, model, size)
+    coords, winner, margin = winners(method, candidates, model, size, kept)
     if moved:
         keep, points = geometric_grid(model, size, shift)
-        kept = np.ix_(keep, keep)
-        winner, margin = winner[kept], margin[kept]
+        inner = np.ix_(keep, keep)
+        winner, margin = winner[inner], margin[inner]
         return contour_regions(coords[keep], winner, margin, points), points, winner, margin
     points = np.stack(np.meshgrid(coords, coords, indexing="ij"), axis=-1)
     return contour_regions(coords, winner, margin), points, winner, margin
