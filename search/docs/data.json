@@ -8543,7 +8543,8 @@
   "search_8": "Conditional((Highest(Tally(AntiPlurality()), among=Highest(Tally(Plurality()), n=2)) == Highest(Tally(AntiPlurality()), among=Highest(Weakest(ScoreComparisons(Score(6, power=1.5))), n=3))), when_true=Highest(Tally(AntiPlurality()), among=Highest(Tally(Plurality()), n=2)), when_false=Unbeaten(ScoreComparisons(Score(6, power=1.5)), among=Highest(Tally(Score(6, power=1.5), statistic=\"median\"), among=Highest(Tally(Score(6, power=1.5)), n=2)) | Eliminate(Tally(AntiPlurality()), how=\"min\")))",
   "search_9": "Conditional((Highest(Weakest(ScoreComparisons(Score(6, power=1.5)))) == Highest(Tally(BordaCount()), among=Highest(Weakest(ScoreComparisons(Score(6, power=1.5))), n=3))), when_true=Highest(Weakest(ScoreComparisons(Score(6, power=1.5)))), when_false=Highest(Tally(Score(6, power=1.5), statistic=\"median\"), among=Highest(Weakest(ScoreComparisons(Score(6, power=1.5))), n=2)))",
   "search_10": "Conditional((Highest(Tally(Score(6, power=1.5), statistic=\"median\")) == Highest(Tally(BordaCount()), among=Highest(Weakest(ScoreComparisons(Score(6, power=1.5))), n=3))), when_true=Highest(Tally(Score(6, power=1.5), statistic=\"median\")), when_false=Highest(Weakest(ScoreComparisons(Score(6, power=1.5)))))",
-  "search_11": "Unbeaten(ScoreComparisons(Score(6, power=1.5)), among=Highest(Tally(D21(max_positive=2, max_negative=0, ordinal=True))) | Highest(Tally(Score(6, power=1.5), statistic=\"graduated\")))"
+  "search_11": "Unbeaten(ScoreComparisons(Score(6, power=1.5)), among=Highest(Tally(D21(max_positive=2, max_negative=0, ordinal=True))) | Highest(Tally(Score(6, power=1.5), statistic=\"graduated\")))",
+  "search_12": "Conditional((Top(Tally(Score(2, power=1.5, fixed=True))) > 0.5), when_true=Conditional(((Eliminate(Tally(Plurality()), how=\"mean\") == Conditional((Highest(Weakest(ScoreComparisons(Score(6, power=1.5)))) == Highest(Tally(BordaCount()), among=Highest(Weakest(ScoreComparisons(Score(6, power=1.5))), n=3))), when_true=Highest(Weakest(ScoreComparisons(Score(6, power=1.5)))), when_false=Highest(Tally(Score(6, power=1.5), statistic=\"median\"), among=Highest(Weakest(ScoreComparisons(Score(6, power=1.5))), n=2)))) & (Unbeaten(ScoreComparisons(Score(2, power=1.5, fixed=True)), against=Highest(Tally(D21(max_positive=2, max_negative=0, ordinal=True))), order=Tally(Plurality())) == Unbeaten(ScoreComparisons(Score(2, power=1.5, fixed=True), tie_weight=1.0), among=DescendingCoalitions() | Highest(Tally(BordaCount()))))), when_true=Unbeaten(Margins(Pairwise()), against=Highest(Tally(Score(2, power=1.5, fixed=True), statistic=\"graduated\")), order=Tally(Score(6, power=1.5), statistic=\"graduated\")), when_false=Conditional((Highest(Weakest(ScoreComparisons(Score(6, power=1.5)))) == Highest(Tally(BordaCount()), among=Highest(Weakest(ScoreComparisons(Score(6, power=1.5))), n=3))), when_true=Highest(Weakest(ScoreComparisons(Score(6, power=1.5)))), when_false=Highest(Tally(Score(6, power=1.5), statistic=\"median\"), among=Highest(Weakest(ScoreComparisons(Score(6, power=1.5))), n=2)))), when_false=Unbeaten(ScoreComparisons(Score(6, power=1.5)), among=Highest(Tally(D21(max_positive=2, max_negative=0, ordinal=True))) | Highest(Tally(Score(6, power=1.5), statistic=\"graduated\"))))"
  },
  "scores": {
   "star": {
@@ -8787,6 +8788,17 @@
    "size": 9.64,
    "better": 0.8565217391304348,
    "worse": 0.11304347826086956
+  },
+  "search_12": {
+   "sincere": 0.009746043269230769,
+   "both_first": 0.020613860576923073,
+   "both_score": 0.027384721153846155,
+   "answered": 0.01210827403846154,
+   "J": 0.020890515314828502,
+   "raw": 0.015081015314828503,
+   "size": 38.73,
+   "better": 0.8521739130434782,
+   "worse": 0.12173913043478261
   }
  }
 }
