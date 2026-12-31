@@ -657,8 +657,9 @@ not significantly better than `search_11` by $J$.
 
 @fig-share has the error of the best methods and of some known ones where 0 to 100 % of the voters bury: the
 same share in every election, or a random one of that mean. @tab-share has all at 40 % in every election.
-Up to 30 % in every election `search_10` and `search_9` lead, from 40 % `search_11`; with a random share it leads from a mean of
-30 %. Only where everyone buries is the two-round system ahead of it.
+By $J$, up to 30 % in every election `search_10` and `search_9` lead, from 40 % `search_11`; with a random share it leads from a mean of
+30 %. Without the cost, as drawn, `search_12` leads at 30 and 40 % in every election and at a random share of a mean
+from 10 to 40 %, `search_11` above. Only where everyone buries is the two-round system ahead of it.
 
 `search_11` is the best of a full search with 40 % burying in every election, one of its finals
 (@sec-finals): a runoff on the scores between the winner of the graduated majority judgment and that of
@@ -678,7 +679,7 @@ errors are large without it. `minimax`, on the rankings, is among the best where
 and loses the most by burial after `borda`.
 
 #let line-colours = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647").map(rgb)
-#let drawn = ("search_11", "minimax_score", "search_10", "star", "gmj", "score", "irv")
+#let drawn = ("search_11", "minimax_score", "search_10", "star", "gmj", "score", "irv", "search_12")
 #let error(rows, key) = if key == "J" { rows.J.zip(rows.size).map(((j, size)) => j - 0.00015 * size) } else { rows.at(key) }
 #let share-plot(shares, key, title, high: 50, width: 6.9cm, height: 3.35cm) = {
   let y(v) = height * (1 - v / high)
