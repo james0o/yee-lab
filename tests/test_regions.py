@@ -16,8 +16,8 @@ from scipy.spatial import Voronoi
 from yeelab.build import (D21, METHODS, AntiPlurality, Bullet, Burial, Coarse, Compromise, Conditional, Highest, Mix,
                           Plurality, Score, ScoreAvg, ScoreCluster, ScoreComparisons, ScoreDH, ScoreHybrid, Sincere,
                           Tally, Unbeaten, own_poll)
-from yeelab.margin.metrics import (FOCUS_REACH, FOCUS_ROUND, OUTLINE_STEPS, borders, convex_hull, focus_hull,
-                                   focus_outline, hull_distance, voronoi_agreement)
+from yeelab.margin.metrics import (FOCUS_REACH, FOCUS_ROUND, OUTLINE_STEPS, borders, convex_hull, extended_agreement,
+                                   focus_hull, focus_outline, hull_distance, voronoi_agreement)
 from yeelab.margin.regions import MARGINS, grid, nearest, regions, voronoi_borders, winners
 from yeelab.build.methods import FOUND
 from yeelab.margin.shares import Model, first_choice_shares, ranking_shares, score_comparison_shares, unscored_shares
@@ -501,11 +501,34 @@ def test_one_metric_averages_over_the_focus_region_the_other_over_the_diagram():
     assert voronoi_agreement(candidates, points, winner, 10.0)["region"] == near["diagram"]
 
 
+def test_the_extended_error_takes_the_places_that_raise_it_the_most():
+    """The focus region and the places beyond it, weighing exp(-d / D) at the distance d from it: no
+    point taken in or left out would raise the error. Of several elections it is the mean."""
+    from yeelab.margin.metrics import _area_weights, _losses, _scale, focus_distance
+
+    points, right = _grid_points(60), nearest(CANDIDATES, _grid_points(60))[0]
+    wrong = np.sin(17 * points[..., 0]) * np.sin(23 * points[..., 1]) > 0.3
+    winner = np.where(wrong, (right + 1) % len(CANDIDATES), right)
+    scores, places = extended_agreement(CANDIDATES, points, winner, 0.2)
+    loss, random, _ = _losses(CANDIDATES, points, winner, _scale(CANDIDATES))
+    away = focus_distance(points, CANDIDATES, 0.2) - FOCUS_ROUND * 0.2
+    weight, core = _area_weights(points) * np.exp(-np.maximum(away, 0) / 0.2), away <= 0
+    taken = core | places
+    lost, chance = (loss * weight * taken).sum(), (random * weight * taken).sum()
+    assert scores["relative"] == pytest.approx(100 * np.sqrt(lost / chance))
+    assert 0 < places[~core].sum() < (winner != right)[~core].sum()
+    change = np.where(taken, -1, 1) * weight
+    assert ((lost + change * loss) / (chance + change * random))[~core].max() <= lost / chance * (1 + 1e-9)
+    both, _ = extended_agreement(CANDIDATES, points, np.stack([winner, right]), 0.2)
+    assert both["relative"] == pytest.approx(scores["relative"] / np.sqrt(2))
+
+
 def test_metric_is_none_when_the_region_has_no_decided_point():
     points = _grid_points(40)
     winner = np.full(points.shape[:2], CYCLE)
     nothing = {"error": None, "random": None, "relative": None}
     assert voronoi_agreement(CANDIDATES, points, winner, 0.2) == {"diagram": nothing, "region": nothing}
+    assert extended_agreement(CANDIDATES, points, winner, 0.2)[0] == {"relative": None}
 
 
 @pytest.mark.parametrize("distribution", ["beta", "normal"])
@@ -520,7 +543,8 @@ def test_api_returns_regions(distribution, method):
     payload = response.json()
     shapes = payload["regions"]
     assert shapes and all(region["polygons"] for region in shapes)
-    assert {"diagram", "region"} == set(payload["metrics"])
+    assert {"diagram", "region", "extended"} == set(payload["metrics"])
+    assert payload["metrics"].pop("extended")["relative"] >= payload["metrics"]["region"]["relative"] - 1e-9
     for metrics in payload["metrics"].values():
         assert {"error", "random", "relative"} == set(metrics)
         assert 0 <= metrics["error"] <= 100 and 0 < metrics["random"] <= 100 and metrics["relative"] >= 0
@@ -537,7 +561,7 @@ def test_api_reports_perfect_metrics_for_voronoi():
 
     assert response.status_code == 200
     for metrics in response.json()["metrics"].values():
-        assert metrics["error"] == pytest.approx(0) and metrics["relative"] == pytest.approx(0)
+        assert metrics["relative"] == pytest.approx(0)
 
 
 @pytest.mark.parametrize("pixel_median", ["marginal", "geometric"])
@@ -552,7 +576,7 @@ def test_api_compares_with_voronoi_only_when_asked(pixel_median):
     assert bare["regions"] == overlay["regions"] == full["regions"]
     assert bare["metrics"] is None and set(bare["overlays"]) == {"focus"}
     assert bare["overlays"]["focus"] == full["overlays"]["focus"]
-    assert overlay["metrics"] is None
+    assert overlay["metrics"] is None and full["overlays"]["places"][0]
     assert overlay["overlays"]["voronoi_boundaries"] == full["overlays"]["voronoi_boundaries"]
     assert client.post("/api/regions", json={**request, "overlay": False}).json()["metrics"] == full["metrics"]
 

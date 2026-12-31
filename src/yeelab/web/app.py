@@ -26,8 +26,8 @@ from yeelab.build.polls import own_poll
 from yeelab.build.strategic import POLL, burying
 from yeelab.distributions import DISTRIBUTIONS, Distribution
 from yeelab.margin.geometric import PIXEL_MEDIAN, PIXEL_MEDIANS, PixelMedian, outline, pixels_at
-from yeelab.margin.metrics import borders, focus_outline, voronoi_agreement
-from yeelab.margin.regions import MARGINS, diagram, regions, voronoi_borders
+from yeelab.margin.metrics import FOCUS_FADE, borders, extended_agreement, focus_outline, voronoi_agreement
+from yeelab.margin.regions import MARGINS, contour_regions, diagram, regions, voronoi_borders
 from yeelab.margin.regions import voters as voters_at
 from yeelab.margin.shares import PIXELS, Model
 from yeelab.normal import sigma_from_deviation
@@ -640,6 +640,7 @@ def _warm_up():
     # the kernel of the comparison with the Voronoi diagram
     shapes, points, winner, _ = diagram(DIAGRAMS[0], CANDIDATES, Model("beta", DEVIATION, SPREAD), 32)
     voronoi_agreement(CANDIDATES, points, winner, DEVIATION)
+    extended_agreement(CANDIDATES, points, winner, DEVIATION)
 
 
 WARM_UP = threading.Thread(target=_warm_up, daemon=True)  # tests wait for it (tests/conftest.py)
@@ -699,6 +700,7 @@ def config():
         "pixels": PIXELS,
         "drag_grid": DRAG_GRID,
         "final_grid": FINAL_GRID,
+        "focus_fade": FOCUS_FADE,
         "deviations": DEVIATIONS,
         "deviation": DEVIATION,
         "spread_power": SPREAD_POWER,
@@ -743,10 +745,10 @@ def config():
 @app.post("/api/regions")
 def diagram_regions(request: DiagramRequest):
     """Win region of every winner as polygons in the unit square (y up):
-    {"regions": [{"winner": c, "polygons": [[outer, hole, ...], ...]}], "metrics": {"diagram": ..., "region": ...},
-    "overlays": {"focus": ..., "voronoi_boundaries": ...}, "ms": ...}, rings flat [x0, y0, x1, y1, ...],
-    outer rings counter-clockwise and holes clockwise. winner is -1 (voting.CYCLE) for a
-    Condorcet cycle, and below it for a draw (voting.draw: the bits of -1 - winner are its
+    {"regions": [{"winner": c, "polygons": [[outer, hole, ...], ...]}], "metrics": {"diagram": ..., "region": ...,
+    "extended": ...}, "overlays": {"focus": ..., "places": ..., "voronoi_boundaries": ...}, "ms": ...},
+    rings flat [x0, y0, x1, y1, ...], outer rings counter-clockwise and holes clockwise. winner is -1
+    (voting.CYCLE) for a Condorcet cycle, and below it for a draw (voting.draw: the bits of -1 - winner are its
     candidates), which a method of DRAW_METHODS has with `draws`. `bullet` of the voters
     bullet vote, and of the others `burial` bury, where `burial_rule` says, and `compromise`
     compromise (strategic), more of them to the left by `tilt`, against the two that the
@@ -755,7 +757,9 @@ def diagram_regions(request: DiagramRequest):
     "election" of its own from 0, the metrics the means over them. metrics is null unless
     `metrics`, and the overlays have no voronoi_boundaries unless `overlay`. focus is always
     there: the border of the region that the metrics of "region" average over,
-    [x0, y0, x1, y1, ...] counter-clockwise."""
+    [x0, y0, x1, y1, ...] counter-clockwise. places is there with the metrics: for every
+    election the polygons of the places of errors that "extended" averages over beside that
+    region (metrics.extended_agreement)."""
     start = time.perf_counter()
     spread = _spread_rule(request.spread_power) if request.distribution == "beta" else None
     scored = request.method in SCORE_POWER_METHODS
@@ -775,17 +779,23 @@ def diagram_regions(request: DiagramRequest):
         method = MARGINS[method] if isinstance(method, str) else method
         held = [strategic(method, each, request.tilt, request.burial_rule, _poll(request.frontrunners, method))
                 for each in elections(shares, request.share_spread)]
-    kept, cells, winner = {}, [], []
+    kept, cells, winner, margins = {}, [], [], []
     for election, each in enumerate(held):
-        shapes, points, elected, _ = diagram(each, request.candidates, model, request.grid, request.pixel_median,
+        shapes, points, elected, margin = diagram(each, request.candidates, model, request.grid, request.pixel_median,
                                              request.shift, kept)
         cells += [{**cell, "election": election} for cell in shapes] if len(held) > 1 else shapes
         winner.append(elected)
+        margins.append(margin)
     focus = focus_outline(request.candidates, request.deviation)
     payload = {"regions": cells, "metrics": None,
                "overlays": {"focus": np.round(focus, 5).ravel().tolist()}}
     if request.metrics:
-        payload["metrics"] = voronoi_agreement(request.candidates, points, np.stack(winner), request.deviation)
+        compared = request.candidates, points, np.stack(winner), request.deviation
+        extended, places = extended_agreement(*compared)
+        payload["metrics"] = voronoi_agreement(*compared) | {"extended": extended}
+        payload["overlays"]["places"] = [
+            sum((shape["polygons"] for shape in contour_regions(None, each, margin, points) if shape["winner"]), [])
+            for each, margin in zip(places, margins)]
     if request.overlay:  # [x0, y0, x1, y1] per segment
         # the Voronoi diagram is drawn with its own borders; the others with the exact ones,
         # which its traced borders only miss next to a point where three meet

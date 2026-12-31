@@ -11,6 +11,7 @@ from yeelab.voting import CYCLE, drawn
 # FOCUS_REACH deviations of that hull.
 FOCUS_ROUND = 0.25
 FOCUS_REACH = 2.0
+FOCUS_FADE = 1.0  # deviations beyond the focus region in which the weight of an error falls to 1/e (extended_agreement)
 OUTLINE_STEPS = 64  # the corners of the outline around a vertex of the hull
 
 
@@ -31,6 +32,13 @@ def _axis_weights(points):
 def _area_weights(points):
     x_weights, y_weights = _axis_weights(points)
     return x_weights[:, None] * y_weights[None, :]
+
+
+def _scale(candidates):
+    """The median distance between two candidates, 1 where they are all at one point."""
+    pairwise = np.linalg.norm(candidates[:, None] - candidates[None], axis=-1)
+    pairwise = pairwise[pairwise > 0]
+    return float(np.median(pairwise)) if len(pairwise) else 1.0
 
 
 def _losses(candidates, points, assigned, scale):
@@ -172,19 +180,82 @@ def voronoi_agreement(candidates, points, winner, deviation, cycles="skip"):
     if cycles not in ("skip", "worst"):
         raise ValueError(f'cycles must be "skip" or "worst", got {cycles!r}')
     candidates = np.ascontiguousarray(candidates, dtype=np.float64)
-    pairwise = np.linalg.norm(candidates[:, None] - candidates[None, :], axis=-1)
-    pairwise[pairwise == 0] = np.nan
-    scale = float(np.nanmedian(pairwise))
-    if not np.isfinite(scale) or scale <= 0:
-        scale = 1.0
+    scale = _scale(candidates)
     points = np.ascontiguousarray(points, dtype=np.float64)
     if points.ndim != 3 or min(points.shape[:2]) < 2:  # not a grid: by the arrays
         return _agreement_of_arrays(candidates, points, winner, deviation, scale, cycles)
-    hull = np.ascontiguousarray(focus_hull(candidates, deviation), dtype=np.float64)
-    elections = np.ascontiguousarray(winner, dtype=np.int64).reshape(-1, *points.shape[:2])
-    sums = sum(_agreement(points, candidates, each, scale, hull, FOCUS_ROUND * deviation, *_axis_weights(points),
-                          cycles == "worst") for each in elections)
+    sums = sum(sums for sums, _ in _compared(candidates, points, winner, deviation, scale, cycles))
     return {name: _scores_of_sums(*sums[k]) for k, name in enumerate(("diagram", "region"))}
+
+
+def _compared(candidates, points, winner, deviation, scale, cycles):
+    """What _agreement gives for each election of the winners (E, X, Y) or (X, Y): (sums, each point's)."""
+    hull = np.ascontiguousarray(focus_hull(candidates, deviation), dtype=np.float64)
+    for each in np.ascontiguousarray(winner, dtype=np.int64).reshape(-1, *points.shape[:2]):
+        at = np.zeros((3, *points.shape[:2]))
+        yield _agreement(points, candidates, each, scale, hull, FOCUS_ROUND * deviation, *_axis_weights(points),
+                         cycles == "worst", at), at
+
+
+def fade(away, deviation):
+    """What a point weighs in extended_agreement by its distance `away` from the focus region: 1 in it
+    (away <= 0), and exp(-away / (FOCUS_FADE * deviation)) beyond."""
+    return np.exp(-np.maximum(away, 0) / (FOCUS_FADE * deviation))
+
+
+@njit(cache=True, nogil=True, error_model="numpy")
+def extended(lost, chance, core):
+    """The sums (loss, loss of a random winner) over the points of `core` (N,) and over those others
+    that together make the first the largest part of the second, `lost` and `chance` (N,) being the
+    two at each point times what the point weighs. Those are the points whose own part is above the
+    one of them all (Dinkelbach): found from the part of the core by adding the points above it, until
+    no more are."""
+    far, count, error, random = np.empty(len(lost), np.int64), 0, 0.0, 0.0
+    for p in range(len(lost)):
+        if core[p]:
+            error += lost[p]
+            random += chance[p]
+        elif lost[p] > 0:
+            far[count] = p
+            count += 1
+    level = error / random if random > 0 else 0.0
+    while True:
+        total, base = error, random
+        for p in far[:count]:
+            if lost[p] > level * chance[p]:
+                total += lost[p]
+                base += chance[p]
+        if not total > level * base * (1 + 1e-12):
+            return total, base
+        level = total / base
+
+
+def extended_agreement(candidates, points, winner, deviation):
+    """The disagreement of the winners `winner` on the grid of `points` (X, Y, 2) with the nearest
+    candidate over the focus region and the places of errors beyond it: ({"relative": sqrt(e)} in
+    percent, places). e is the mean loss (_losses) over that of a random winner, as in
+    voronoi_agreement, over the focus region and those points outside it that make e the largest
+    (extended), each weighing less the farther it is from the region (fade): an error in the middle of
+    the region counts in full, one far from every candidate, where elections are rare, for little, and
+    a point far away without an error for nothing, so it does not dilute the others. A cycle is left
+    out.
+
+    The winners may be those of several equally likely elections (E, X, Y): e is the mean of theirs.
+    `places` (..., X, Y) is where a point's own loss over a random one is above the e of its election:
+    those points, and more in the region. relative is None where nothing is decided in the region."""
+    candidates = np.ascontiguousarray(candidates, dtype=np.float64)
+    points = np.ascontiguousarray(points, dtype=np.float64)
+    compared = _compared(candidates, points, winner, deviation, _scale(candidates), "skip")
+    area, relative, places = _area_weights(points), [], []
+    for (_, region), (loss, random, away) in compared:
+        places.append(np.zeros(loss.shape, dtype=bool))
+        if region[2] > 0:
+            weight, core = area * fade(away, deviation), away <= 0
+            error, chance = extended((loss * weight).ravel(), (random * weight).ravel(), core.ravel())
+            relative.append(error / chance)
+            places[-1] = loss > relative[-1] * random
+    return ({"relative": float(100 * np.sqrt(np.mean(relative))) if relative else None},
+            np.reshape(places, np.shape(winner)))
 
 
 def _scores_of_sums(area: float, loss: float, random: float):
@@ -212,13 +283,15 @@ def _agreement_of_arrays(candidates, points, winner, deviation, scale, cycles):
 
 
 @njit(cache=True, nogil=True, error_model="numpy")
-def _agreement(points, candidates, winner, scale, hull, radius, x_weights, y_weights, worst):
+def _agreement(points, candidates, winner, scale, hull, radius, x_weights, y_weights, worst, at):
     """The sums voronoi_agreement averages, in one pass over the grid of `points` (X, Y, 2)
     without an array of every candidate at every point: [[area, loss, random] of the whole
     diagram, the same of the focus region], over the decided points, each weighing
     x_weights[i] * y_weights[j]. The loss of a point is that of _losses, with `worst` that
     of the farthest candidate where no one is assigned; the focus region is the points at
-    most `radius` from the convex polygon `hull` (hull_distance)."""
+    most `radius` from the convex polygon `hull` (hull_distance). `at` (3, X, Y), zeros, gets the
+    loss of every decided point, that of a random winner, and its distance from the focus region
+    (negative in it)."""
     n, corners = candidates.shape[0], hull.shape[0]
     every = np.empty(n)
     sums = np.zeros((2, 3))
@@ -270,6 +343,7 @@ def _agreement(points, candidates, winner, scale, hull, radius, x_weights, y_wei
                 length = ex * ex + ey * ey
                 along = min(max((rx * ex + ry * ey) / length, 0.0), 1.0) if length > 0 else 0.0
                 distance = min(distance, np.sqrt((rx - along * ex) ** 2 + (ry - along * ey) ** 2))
+            at[0, i, j], at[1, i, j], at[2, i, j] = loss, random, -radius if inside else distance - radius
             if inside or distance <= radius:
                 sums[1, 0] += weight
                 sums[1, 1] += weight * loss
