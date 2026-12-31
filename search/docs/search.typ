@@ -557,7 +557,7 @@ that of the methods it would add.
 = The methods found <ch-results>
 
 The searches of this chapter were run, and the numbers in its text are, by the $J$ until 2026-12-31 (@sec-error); the tables and
-the figure have the present one. The one search by it, on 2026-12-31 without the cost of the complexity, is not described here.
+the figure have the present one. The one search by it is that of @sec-free.
 
 The first searches had $b = 0.3$ in every election and a third of $J$ for sincere voters (@sec-burial), as
 the numbers in the text down to @sec-share do; the table has the random share. The full one was run with powers of the widths 0.3 and 0.4 (@sec-width), and both times
@@ -624,6 +624,34 @@ counting each ballot's ranking where its scores tie.
 finals: `search_7` with other finalists. The first takes `minimax_score` for the Condorcet winner of the score
 comparisons, which it elects where there is one, and someone in a cycle too; the second the
 graduated majority judgment (`gmj`) for the majority judgment; the third both.
+
+== Without the cost of the complexity <sec-free>
+
+On 2026-12-31 the search of Conditionals and finals ran with no cost of the complexity, up to 100, in rounds: the best of
+one were the parts of the next. It trained on 120 configurations; those below it never saw. The best is
+of the complexity 89, further rounds only fitted the training better. `search_12` is what is left of it
+when all parts that bring little on the training are cut off, of the complexity 38.7:
+
+```python
+search_12 = Conditional(
+    Top(Tally(approval_ballot)) > 0.5,
+    when_true=Conditional(
+        (Eliminate(Tally(Plurality()), how="mean") == search_9)
+        & (Unbeaten(ScoreComparisons(approval_ballot), against=d20, order=Tally(Plurality()))
+           == Unbeaten(ScoreComparisons(approval_ballot, tie_weight=1.0), among=dac | borda)),
+        when_true=approved,
+        when_false=search_9),
+    when_false=search_11)
+```
+
+`approved` is the candidate the most voters approve or, if others beat it head-to-head, the best of
+those by `gmj`. Alone it errs much where both camps bury; where simple methods agree, on some 70 % of the
+points around the candidates, it errs less than `search_9`. Elsewhere `search_9` decides, and `search_11` where no one has the approval of a majority.
+
+Without the cost its $J$ is 0.0151 on the test set and 0.0137 on 228 new configurations, against 0.0165 and 0.0142 of
+`search_11`: 0.0009 less over both, the 95 % interval from 0.0002 to 0.0018. The method of 89 is 0.0015
+ahead (0.0006 to 0.0025). With the cost both are behind `search_11`. The same idea at the complexity 16 is
+not significantly better than `search_11` by $J$.
 
 == By the share of burying voters <sec-share>
 

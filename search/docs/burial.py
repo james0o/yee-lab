@@ -20,7 +20,7 @@ from yeesearch.pool import Workers
 
 SHARES = tuple(k / 10 for k in range(1, 11))
 MEANS = tuple(k / 20 for k in range(21))  # of the random share
-SHOWN = ("search_11", "minimax_score", "search_10", "search_9", "search_8", "star", "gmj", "mj", "score", "minimax",
+SHOWN = ("search_12", "search_11", "minimax_score", "search_10", "search_9", "search_8", "star", "gmj", "mj", "score", "minimax",
          "borda", "irv", "two_round", "fptp")
 
 

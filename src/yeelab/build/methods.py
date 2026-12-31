@@ -20,6 +20,7 @@ from yeelab.build.blocks import (
     ScoreComparisons,
     StrongestPaths,
     Tally,
+    Top,
     Unbeaten,
     Undecided,
     Weakest,
@@ -113,7 +114,7 @@ search_3 = Unbeaten(ScoreComparisons(score_ballot), among=condorcet | dac)
 search_4 = Highest(Tally(score_ballot), among=dac | Unbeaten(ScoreComparisons(score_ballot)))
 FOUND = ("search_1", "search_2", "search_3", "search_4", "search_5", "search_6",  # those from 5 on are below d20
          "search_7", "search_7_1", "search_7_2", "search_7_3", "search_8", "search_9", "search_10",
-         "search_11")
+         "search_11", "search_12")
 
 star_two_round = Unbeaten(ScoreComparisons(score_ballot), among= score | two_round)
 finalists = Conditional(
@@ -199,6 +200,26 @@ search_10 = Conditional(WinnerComparison(mj, borda_of_3, equal=True), when_true=
 # ahead of minimax_score where more than some 30 % of the voters bury (0.0118 against 0.0131 at
 # 40 %), behind it where fewer do (0.0087 against 0.0076 at 20 %)
 search_11 = Unbeaten(ScoreComparisons(score_ballot), among=d20 | gmj)
+# the core of the best method found without the cost of the complexity (search/, 2026-12-31):
+# where simple methods agree, `approved`; where they do not, a method burial misleads less.
+# `approved` errs little where one camp buries and much where both do, so it needs search_9 to
+# agree with the elimination of all with at most the mean of the first choices, and two more
+# methods to agree with each other; else search_9, and search_11 where no one has the approval
+# of a majority. The simplest cut of that method (complexity 89) that keeps most of its lead
+approval_ballot = Score(2, power=SCORE_POWER, fixed=True)
+approved = Unbeaten(M, against=Highest(Tally(approval_ballot, statistic="graduated")),
+                    order=Tally(score_ballot, statistic="graduated"))
+search_12 = Conditional(
+    Top(Tally(approval_ballot)) > 0.5,
+    when_true=Conditional(
+        (Eliminate(Tally(Plurality()), how="mean") == search_9)
+        & (Unbeaten(ScoreComparisons(approval_ballot), against=d20, order=Tally(Plurality()))
+           == Unbeaten(ScoreComparisons(approval_ballot, tie_weight=1.0), among=dac | borda)),
+        when_true=approved,
+        when_false=search_9,
+    ),
+    when_false=search_11,
+)
 
 
 sun_two_round = Unbeaten(ScoreComparisons(score_ballot), among = finalists)

@@ -485,6 +485,12 @@ METHOD_INFO = {
                   "minimax winner."},
     "search_11": {"label": "Search 11", "description": "A runoff on the scores between the Graduated MJ "
                   "winner and the candidate the most voters have among their two best."},
+    "search_12": {"label": "Search 12", "description": "Search 11 where no candidate has the approval of more "
+                  "than half of the voters. Elsewhere the candidate the most voters approve or, if others "
+                  "beat it head-to-head, the best of those by Graduated MJ, but only where simple methods "
+                  "agree: Search 9 with an elimination by first choices, and two more with each other. "
+                  "Where they do not, Search 9. A voter approves the candidates much nearer to their "
+                  "closest one than to their farthest."},
     "voronoi": {"label": "Voronoi", "description": "The nearest candidate to the pixel, without "
                 "voters: what the ranked methods draw when all voters are at their pixel. With "
                 "pixels at geometric medians it is drawn only where the voters above have one, "
