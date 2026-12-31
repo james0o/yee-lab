@@ -556,8 +556,8 @@ that of the methods it would add.
 
 = The methods found <ch-results>
 
-The searches of this chapter were run, and the numbers in its text are, by the $J$ until 2026-12-31 (@sec-error); the table of the methods
-has the present one, @fig-share and @tab-share not yet. By it no search has been run yet.
+The searches of this chapter were run, and the numbers in its text are, by the $J$ until 2026-12-31 (@sec-error); the tables and
+the figure have the present one. The one search by it, on 2026-12-31 without the cost of the complexity, is not described here.
 
 The first searches had $b = 0.3$ in every election and a third of $J$ for sincere voters (@sec-burial), as
 the numbers in the text down to @sec-share do; the table has the random share. The full one was run with powers of the widths 0.3 and 0.4 (@sec-width), and both times
@@ -628,7 +628,9 @@ graduated majority judgment (`gmj`) for the majority judgment; the third both.
 == By the share of burying voters <sec-share>
 
 @fig-share has the error of the best methods and of some known ones where 0 to 100 % of the voters bury: the
-same share in every election, or a random one of that mean. @tab-share has all at 40 % in every election. With 20 % or fewer `search_10` leads, from 30 % on `search_11` at every share.
+same share in every election, or a random one of that mean. @tab-share has all at 40 % in every election.
+Up to 30 % in every election `search_10` and `search_9` lead, from 40 % `search_11`; with a random share it leads from a mean of
+30 %. Only where everyone buries is the two-round system ahead of it.
 
 `search_11` is the best of a full search with 40 % burying in every election, one of its finals
 (@sec-finals): a runoff on the scores between the winner of the graduated majority judgment and that of
@@ -649,7 +651,7 @@ and loses the most by burial after `borda`.
 
 #let line-colours = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647").map(rgb)
 #let drawn = ("search_11", "minimax_score", "search_10", "star", "gmj", "score", "irv")
-#let error(rows, key) = if key == "J" { rows.J.zip(rows.size).map(((j, size)) => j - 0.0001 * size) } else { rows.at(key) }
+#let error(rows, key) = if key == "J" { rows.J.zip(rows.size).map(((j, size)) => j - 0.00015 * size) } else { rows.at(key) }
 #let share-plot(shares, key, title, high: 50, width: 6.9cm, height: 3.35cm) = {
   let y(v) = height * (1 - v / high)
   let grey = text.with(7pt, fill: luma(90))
