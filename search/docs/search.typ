@@ -134,7 +134,7 @@ do so against the others: `search_5` and `search_6`, the first two of @ch-result
 behind `search_1`, `search_2` and `search_7` by the second, and `search_8`, the third by it,
 is behind STAR there.
 
-== The error
+== The error <sec-error>
 
 At a point $x$ that elects the candidate $w$ the loss is
 $ ell(x, w) = r / (r + s), quad r = ||x - w|| - min_c ||x - c||, $
@@ -143,17 +143,25 @@ to 1 far from it. A point without a winner (a cycle, a draw) counts as won by th
 candidate, so that a method cannot leave out the points it decides badly. The error of the
 method over an area $A$ is relative to a candidate drawn at random at every point,
 $ e_A = (sum_(x in A) a_x ell(x, w_x)) / (sum_(x in A) a_x 1/C sum_c ell(x, c)), $
-$a_x$ the area of the point. It is taken over the region around the candidates (the
-dashed outline of the web UI's "metrics region") and over the whole diagram, and
-$ e = 0.8 e_"region" + 0.2 e_"whole", $
-mostly where the candidates are, but so that a method that elects the wrong candidate far
-from all of them pays too. The web UI shows $sqrt(e_A)$ of each area; the search does not take the
-root. For configuration $k$, $e_k^s$ is this error in the scenario $s$, the mean over $b$.
+$a_x$ what the point weighs. $A$ is the region around the candidates $F$ (the
+dashed outline of the web UI's "metrics region") and those places beyond it that make the error the largest:
+$ e = max_(A supset.eq F) e_A, quad a_x = "area"(x) dot e^(-d(x) \/ D), $
+$d(x)$ the distance of $x$ from $F$ and $D$ the deviation of the voters. So an error counts wherever it is, in as
+many pieces as there are, and what the method does right far away does not hide it, but it counts the less
+the farther away it is: 37 % one deviation from $F$, 5 % three, as elections far from every candidate are rare.
+The best $A$ is $F$ and the points beyond it whose own $ell$ over that of a random winner is above
+$e$, found in a few rounds (`metrics.extended`). Until 2026-12-31 the error was
+$0.8 e_F + 0.2 e_"whole diagram"$. For configuration $k$, $e_k^s$ is this error in the scenario $s$, the mean over $b$.
+
+The web UI shows $sqrt(e)$, the search does not take the root: of two methods, one that errs by 20 % in the web
+UI in every election and one by 0 in half of them and by 40 % in the others, the mean of the roots would make no difference,
+while $J$ is twice as large for the second.
 
 == The objective
 
-$ J = op("trimmed mean", limits: #true)_k lr((1/4 e_k^"both, first" + 1/4 e_k^"both, score" + 1/2 e_k^"answered")) + 0.0001 dot "complexity", $
-lower being better: half the stress test and half the burial that pays (`evaluate.WEIGHTS`).
+$ J = op("trimmed mean", limits: #true)_k lr((1/8 e_k^"both, first" + 1/8 e_k^"both, score" + 3/4 e_k^"answered")) + 0.00015 dot "complexity", $
+lower being better: a quarter the stress test, in which voters bury also where it harms them, and the rest the
+burial that pays (`evaluate.WEIGHTS`; half and half until 2026-12-31).
 Sincere voters have no weight of their own, as elections where hardly anyone buries are in the
 distribution of $b$; until 2026-12-30 a third of $J$ was theirs. A method that only resists burial
 is FPTP, whose error is large without it. The trimmed mean leaves out, for each method, the 5 % of the configurations
@@ -173,7 +181,7 @@ $ "complexity"(m) = 1/11 (6 dot "words"(m) + sum_(b in B(m)) "operations"(b)), $
 where $B(m)$ is the set of the kinds of block that $m$ uses, each once, and a _word_, a block
 written in the method, counts as 6 operations. The 11 keeps the methods the search finds
 where they were before 2026-12-28, when every block counted the same. The cost in $J$ is
-$0.0001$ times the complexity.
+$0.00015$ times the complexity ($0.0001$ until 2026-12-31, when the errors were smaller).
 
 *What is inside the blocks.* `definitions.py` writes every block the shortest plain way, all
 in one style, and counts the calls, comparisons, sums, lookups, loops and choices of it, not
@@ -414,8 +422,9 @@ such finals already, and the plain one allows none.
 
 == Exact scores
 
-The matrix products sum over the points, which the trimmed mean, the complexity and the
-answered burial do not: the products leave out the 5 % easiest and hardest configurations for
+The matrix products sum over the points, which the error beyond the region around the candidates, the trimmed mean,
+the complexity and the answered burial do not. Which points beyond the region count depends on the error of the whole method; the
+products take that of the median of the best tenth of the library for it (`Search.linear`, a step of Newton's method). They leave out the 5 % easiest and hardest configurations for
 all methods alike (by the median error of the library, as a method's best and worst
 configurations are mostly those), pay for a block that several parts have once but not less
 for a part that repeats another with a change, and share the answered burial out between the
@@ -546,6 +555,9 @@ not continued where its methods were scored in other scenarios, with another com
 that of the methods it would add.
 
 = The methods found <ch-results>
+
+The searches of this chapter were run, and the numbers in its text are, by the $J$ until 2026-12-31 (@sec-error); the table of the methods
+has the present one, @fig-share and @tab-share not yet. By it no search has been run yet.
 
 The first searches had $b = 0.3$ in every election and a third of $J$ for sincere voters (@sec-burial), as
 the numbers in the text down to @sec-share do; the table has the random share. The full one was run with powers of the widths 0.3 and 0.4 (@sec-width), and both times

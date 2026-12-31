@@ -2,12 +2,13 @@
 Conditional(c, A, B) for every condition c and every two primitives A != B, scored from
 their maps without running a block, then a level deeper for the best of them.
 
-The loss of a method at a point depends only on its winner there, so with l_X[p] the part
+The loss of a method at a point depends only on its winner there, but which points beyond the
+focus region count depends on the whole method (metrics.extended_agreement). With the error of a
+good method in its place it does not (Search.linear), so with l_X[p] the part
 of J that the winner of X at the point p adds (p a point of a configuration in one of the
 STATES of the voters where a share of them bury: the weights of its scenario and of the
-share (evaluate.SHARES) over the number of configurations, times
-the weight of the point over the error of a random winner, times the loss of the winner,
-evaluate.Scorer),
+share (evaluate.SHARES) over the number of configurations, times what Search.linear has for
+the winner),
 
     J(Conditional(c, A, B)) = NODE_COST (BLOCK + |c|) + f_c(A) + g_c(B)
     f_c(A) = sum_p c_p l_A[p] + NODE_COST |A - c|,  g_c(B) = sum_p (1 - c_p) l_B[p] + NODE_COST |B - c|
@@ -19,9 +20,10 @@ c . l_A of all conditions with all primitives are a matrix product: every condit
 every pair at once. What A and B share is taken off for the BEST of each (Search.run), and
 what a part that repeats another with a change saves for the best of all (candidates).
 
-That is exact but for the answered burial: whether burial pays depends on whom the whole
-Conditional elects with it and without it, not on A and B alone. The products share it out
-between the states (Search.losses), and the best of them are scored exactly (Space.score).
+That is exact but for the points beyond the focus region and the answered burial: whether
+burial pays depends on whom the whole Conditional elects with it and without it, not on A
+and B alone. The products share it out between the states
+(Search.losses), and the best of them are scored exactly (Space.score).
 The conditions, each true or false at every point in every state:
 
     elects  X elects someone (not a cycle), X a primitive
@@ -91,6 +93,7 @@ BATCH = 1024  # conditions in one matrix product
 BEST = 6  # of f and of g of a condition, whose pairs are tried
 KEEP = 4  # pairs of a condition kept
 POOL = 50_000  # the best Conditionals kept over all conditions, of each ranking
+LEVEL = 0.1  # of the items, the best ones, whose errors the sums over the points assume (Search.linear)
 REFINED = 5000  # of them ordered by their very complexity, before the best are scored
 CHAIN_SEEDS = 300  # best steps of each kind of condition whose families Chains takes
 STEPS = 8  # of a chain at most
@@ -154,8 +157,7 @@ class Space:
     """The maps of methods on the configurations of a set: of the `items` (trees),
     (P, 5, K, R, G) int8, in each of evaluate.STATES, the grids (G, G) of every share of
     burying voters one below another (primitives.shape), and of MEASURES; and what each
-    winner loses at every point (evaluate.Scorer) times the weight of the share, to score
-    any tree of them."""
+    winner loses at every point (evaluate.Scorer), to score any tree of them."""
 
     def __init__(self, store: MapStore, items: list, maps: np.ndarray | None = None,
                  pixel_median: str = PIXEL_MEDIAN, probes: list[str] = (), alias: dict[str, str] | None = None):
@@ -181,17 +183,16 @@ class Space:
             if not ok.all():
                 raise ValueError(f"maps failed or missing: {[s for s, o in zip(self.probes, ok) if not o][:3]}")
         self.measures, self.frontrunners = store.measures()
-        scorers = [Scorer(config, store.grid, pixel_median) for config in self.configs]
+        self.scorers = [Scorer(config, store.grid, pixel_median) for config in self.configs]
         width = max(config.n_candidates for config in self.configs) + 1
         self.cycle = width - 1  # the column of the loss of a cycle
-        side = shape(store.grid)[1]
-        unit = np.zeros((len(scorers), side, side, width))
-        for k, scorer in enumerate(scorers):
-            unit[k, ..., :scorer.every.shape[-1]] = scorer.every
-            unit[k, ..., -1] = scorer.worst
-            unit[k] *= scorer.scale[..., None]
-        # the relative error each winner adds at each point (Scorer.relative), (K, R, G, width)
-        self.unit = np.concatenate([weight * unit for _, weight in SHARES], axis=1)
+        # of the Scorers, at the points of the maps: (K, R, G, width) and (K, R, G)
+        lost = np.zeros((len(self.scorers), *self.scorers[0].chance.shape, width))
+        for k, scorer in enumerate(self.scorers):
+            lost[k, ..., :scorer.lost.shape[-1] - 1], lost[k, ..., -1] = scorer.lost[..., :-1], scorer.lost[..., -1]
+        chance, core = (np.array([getattr(scorer, name) for scorer in self.scorers]) for name in ("chance", "core"))
+        self.lost, self.chance, self.core = (np.concatenate([each] * len(SHARES), axis=1)
+                                             for each in (lost, chance, core))
 
     def extended(self, trees: list) -> "Space":
         """The space with more items, trees of its items."""
@@ -204,17 +205,18 @@ class Space:
         """The winners (..., 4, K, R, G) in SCENARIOS of maps (..., 5, K, R, G)."""
         return np.moveaxis(elected(np.moveaxis(maps, -4, 0), self.frontrunners), 0, -4)
 
-    def losses(self, winners: np.ndarray) -> np.ndarray:
-        """What winners (..., 4, K, R, G) add to the relative error of their configuration
-        at every point, (..., 4, K, R, G)."""
-        index = np.where(winners < 0, self.cycle, winners).astype(np.intp)
-        k, i, j = np.ogrid[tuple(slice(size) for size in self.unit.shape[:3])]
-        return self.unit[k, i, j, index]
+    def sums(self, maps: np.ndarray) -> np.ndarray:
+        """Scorer.sums (..., 4, K, S, 2) of maps (..., 5, K, R, G), in each scenario, configuration and
+        share of burying voters."""
+        winners = self.winners(maps)
+        by_share = winners.reshape(*winners.shape[:-2], len(SHARES), -1, winners.shape[-1])
+        return np.stack([scorer.sums(by_share[..., k, :, :, :]) for k, scorer in enumerate(self.scorers)], axis=-3)
 
     def errors(self, maps: np.ndarray) -> np.ndarray:
         """The relative errors (..., 4, K) of maps (..., 5, K, R, G): Scorer.relative of
-        each scenario and configuration."""
-        return self.losses(self.winners(maps)).sum(axis=(-2, -1))
+        each scenario and configuration, the weighed mean over the shares."""
+        loss, chance = np.moveaxis(self.sums(maps), -1, 0)
+        return loss / chance @ np.array([weight for _, weight in SHARES])
 
     @cached_property
     def blocks(self) -> list:
@@ -382,18 +384,22 @@ class Search:
     J's trimmed mean leaves out other configurations for every method, which no sum over
     the points can; the search sums over the configurations kept by their difficulty, the
     median error over the items (a method's best and worst configurations are mostly the
-    easiest and the hardest for all). For that and for the answered burial (losses), the
-    best of the search are scored exactly (Space.score)."""
+    easiest and the hardest for all). For that, for the points beyond the focus region (linear)
+    and for the answered burial (losses), the best of the search are scored exactly (Space.score)."""
 
     def __init__(self, space: Space):
         self.space = space
         batches = [slice(start, start + 256) for start in range(0, len(space.items), 256)]
-        errors, low, high = [], np.inf, -np.inf
+        sums = np.concatenate([space.sums(space.maps[batch]) for batch in batches])
+        weights = [WEIGHTS[name] for name in SCENARIOS]
+        errors = np.einsum("pskb,s,b->pk", sums[..., 0] / sums[..., 1], weights, [weight for _, weight in SHARES])
+        self.J = np.array([each[trimmed(each)].mean() for each in errors]) + NODE_COST * space.sizes  # of each item
+        self.unit = self.linear(sums[np.argsort(self.J, kind="stable")[:max(1, int(LEVEL * len(self.J)))]])
+        low, high = np.inf, -np.inf
         for batch in batches:
             lost = self.losses(space.maps[batch])
-            errors.append(lost.sum(axis=(1, 3, 4)))
             low, high = np.minimum(low, lost.min(axis=0)), np.maximum(high, lost.max(axis=0))
-        self.difficulty = np.median(np.concatenate(errors), axis=0)
+        self.difficulty = np.median(errors, axis=0)
         kept = trimmed(self.difficulty)
         self.share = np.zeros((len(space.configs), 1, 1))  # of each configuration in the mean
         self.share[kept] = 1 / len(kept)
@@ -413,6 +419,29 @@ class Search:
         """Maps or measures (P, 5, K, R, G) on the active points."""
         return np.ascontiguousarray(maps.reshape(len(maps), self.active.size)[:, self.columns])
 
+    def linear(self, sums: np.ndarray) -> np.ndarray:
+        """What each winner adds to the relative error at every point, (4, K, R, G, width) in SCENARIOS, for
+        methods about as good as the best, those of `sums` (Space.sums). The error e is the level at which
+        F = (loss - e chance) of the focus region + the sum of max(loss - e chance, 0) beyond it is 0
+        (metrics.extended). F at another level l is a sum over the points, and e is about l + F / N, N what a
+        random winner loses on the points that count at l: a step of Newton's, exact for a method of the
+        error l. l and N are those of the median of the best methods, in each scenario,
+        configuration and share. Of the focus region the sum of loss / N + l chance (1 / region - 1 / N) is
+        l + F / N there, `region` what a random winner loses in it."""
+        space, each = self.space, sums[..., 0] / sums[..., 1]
+        median = np.argsort(each, axis=0, kind="stable")[(len(each) - 1) // 2][None]
+        side = space.chance.shape[1] // len(SHARES)  # the points of a share, one below another
+
+        def rows(values):  # (4, K, S) at each point, (4, K, R, 1, 1)
+            return np.repeat(values, side, axis=-1)[..., None, None]
+
+        level, counted = (rows(np.take_along_axis(of, median, axis=0)[0]) for of in (each, sums[..., 1]))
+        region = np.array([(scorer.chance * scorer.core).sum() for scorer in space.scorers])[:, None, None, None]
+        chance, share = space.chance[..., None], np.repeat([weight for _, weight in SHARES], side)[:, None, None]
+        return share * np.where(space.core[..., None],
+                                space.lost / counted + level * chance * (1 / region - 1 / counted),
+                                np.maximum(space.lost - level * chance, 0) / counted)
+
     def losses(self, maps: np.ndarray) -> np.ndarray:
         """What methods of maps (P, 5, K, R, G) add to the weighed error of their
         configuration at every point, by the state of the voters. The answered burial is of
@@ -422,17 +451,16 @@ class Search:
         the sincere votes: else a Conditional would be credited with the burial of a bad
         method without paying for that method's sincere winner."""
         winners = self.space.winners(maps)
-        sincere, both_first, both_score, answered = np.moveaxis(self.space.losses(winners), 1, 0)
+        index = np.where(winners < 0, self.space.cycle, winners).astype(np.intp)
+        k, i, j = np.ogrid[tuple(slice(size) for size in winners.shape[2:])]
+        alone, both_first, both_score, answered = (self.unit[s][k, i, j, index[:, s]] for s in range(4))
+        sincere = self.unit[3][k, i, j, index[:, 0]]  # as part of the answered burial
         worse = np.maximum(answered - sincere, 0)
         second = winners[:, 0] == self.space.frontrunners[..., 0]  # the first wins: the camp of the second may gain
-        return np.stack([WEIGHTS["sincere"] * sincere + WEIGHTS["answered"] * (answered - worse),
+        return np.stack([WEIGHTS["sincere"] * alone + WEIGHTS["answered"] * (answered - worse),
                          WEIGHTS["both_first"] * both_first, WEIGHTS["both_score"] * both_score,
                          WEIGHTS["answered"] * np.where(second, 0, worse),
                          WEIGHTS["answered"] * np.where(second, worse, 0)], axis=1)
-
-    def alone(self, cost: float = NODE_COST) -> np.ndarray:
-        """The search's J of every item alone."""
-        return self.constant + self.total.astype(np.float64) + cost * self.space.sizes
 
     def mask(self, condition) -> np.ndarray:
         """Where on the active points a condition tree is true."""
@@ -937,9 +965,8 @@ def run(out: Path, runs: Path = Path("runs"), max_size: int = 8, same_size: floa
     search = Search(space)
     log(f"library: {len(sources)} methods, {len(items)} of them distinct on {len(store.configs)} configurations "
         f"of {TRAIN_SET} (grid {TRAIN_SIZE}); {len(search.columns)} of {search.active.size} points differ")
-    alone = search.alone()
     (out / "library.json").write_text(json.dumps({"sources": len(sources), "distinct": items, "alias": alias,
-                                                  "J": dict(zip(items, alone.round(6).tolist()))}, indent=1))
+                                                  "J": dict(zip(items, search.J.round(6).tolist()))}, indent=1))
     pairs = len(items) * (len(items) - 1)
     first = simple(search).unique()
     same = SamePairs(search, same_size)
@@ -1010,7 +1037,7 @@ def run(out: Path, runs: Path = Path("runs"), max_size: int = 8, same_size: floa
     for name, cost in COSTS.items():
         entries = found_first[name] + candidates(deep_space, deep_conditions, deep_pools[name], top_train, cost)
         train[name] = _best_distinct(deep_space, entries, top_train)
-    for name, methods in (("alone", [items[k] for k in np.argsort(alone)[:top_train]]), ("finals", finals)):
+    for name, methods in (("alone", [items[k] for k in np.argsort(search.J)[:top_train]]), ("finals", finals)):
         train[name] = [{"tree": method} | {key: value for key, value in space.score(method).items() if key != "errors"}
                        for method in methods]
         for entry in train[name]:

@@ -115,9 +115,13 @@ def products(tree, search) -> float:
 
 def test_the_search_finds_the_best_pair_of_every_condition(space):
     """The matrix product picks for every condition the A != B of the least J, as
-    adding up every pair would, by J (paying for a shared block once) and without the cost of the size."""
+    adding up every pair would, by J (paying for a shared block once) and without the cost of the size.
+    The sums over the points are J itself for the best item, and near it for the others (Search.linear)."""
     search = Search(space)
-    np.testing.assert_allclose(search.alone(), [space.score(item)["J"] for item in space.items], rtol=1e-6)
+    np.testing.assert_allclose(search.J, [space.score(item)["J"] for item in space.items], rtol=1e-9)
+    added, best = search.constant + search.total + NODE_COST * space.sizes, search.J.argmin()
+    assert added[best] == pytest.approx(search.J[best], rel=1e-6)
+    np.testing.assert_allclose(added, search.J, rtol=0.1)
     first = simple(search).unique()
     same = SamePairs(search, 40).unique()
     both = combined(search, [same[k] for k in range(min(6, len(same)))])

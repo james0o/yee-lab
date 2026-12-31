@@ -15,11 +15,12 @@ import numpy as np
 from numba import njit
 
 from yeelab.build import Unbeaten
+from yeelab.margin.metrics import extended
 from yeelab.threads import in_chunks
 
 from yeesearch import grammar
 from yeesearch.complexity import complexity
-from yeesearch.evaluate import NODE_COST, SCENARIOS, TRIM, WEIGHTS
+from yeesearch.evaluate import NODE_COST, SCENARIOS, SHARES, TRIM, WEIGHTS
 from yeesearch.pool import parse
 from yeesearch.primitives import Both, MapStore
 
@@ -35,28 +36,37 @@ def duels(store: MapStore) -> list[str]:
 
 
 @njit(cache=True, nogil=True, error_model="numpy")
-def _errors(pairs, maps, won, lost, frontrunners, starts, weights, cut, out):
+def _errors(pairs, maps, won, lost, chance, core, frontrunners, starts, weights, shares, cut, out):
     """J without the cost of the size of the finals of `pairs` (N, 2) of the methods of `maps`
     (P, points, 5), the candidates counted from 1, 0 no one: `won` (points, 5, W, W) who beats
-    whom, `lost` (points, W) what each winner adds to the error of the configuration, whose
-    points start at `starts`; `cut` configurations are left out at each end of the mean."""
-    errors = np.empty(len(starts) - 1)
+    whom, `lost` (points, W) what each winner loses, `chance` a random one, `core` the points that
+    always count (evaluate.Scorer); those of a configuration and of one of the `shares`, by their
+    weights, start at `starts`; `cut` configurations are left out at each end of the mean."""
+    errors = np.empty((len(starts) - 1) // len(shares))
+    mine = np.empty((4, np.diff(starts).max()))  # what the winner of each scenario loses at each point
     for n in range(len(pairs)):
         first, second = maps[pairs[n, 0]], maps[pairs[n, 1]]
         for k in range(len(errors)):
             total = 0.0
-            for p in range(starts[k], starts[k + 1]):
-                sincere = won[p, 0, first[p, 0], second[p, 0]]
-                both_first = won[p, 1, first[p, 1], second[p, 1]]
-                both_score = won[p, 2, first[p, 2], second[p, 2]]
-                answered = sincere
-                for camp in range(2):  # as evaluate.elected
-                    mine, other, alone = frontrunners[p, camp], frontrunners[p, 1 - camp], 3 + camp
-                    if (sincere == other and both_score != other
-                            and won[p, alone, first[p, alone], second[p, alone]] == mine):
-                        answered = mine
-                total += (weights[0] * lost[p, sincere] + weights[1] * lost[p, both_first]
-                          + weights[2] * lost[p, both_score] + weights[3] * lost[p, answered])
+            for b in range(len(shares)):
+                start, stop = starts[k * len(shares) + b], starts[k * len(shares) + b + 1]
+                for p in range(start, stop):
+                    sincere = won[p, 0, first[p, 0], second[p, 0]]
+                    both_score = won[p, 2, first[p, 2], second[p, 2]]
+                    answered = sincere
+                    for camp in range(2):  # as evaluate.elected
+                        one, other, alone = frontrunners[p, camp], frontrunners[p, 1 - camp], 3 + camp
+                        if (sincere == other and both_score != other
+                                and won[p, alone, first[p, alone], second[p, alone]] == one):
+                            answered = one
+                    mine[0, p - start] = lost[p, sincere]
+                    mine[1, p - start] = lost[p, won[p, 1, first[p, 1], second[p, 1]]]
+                    mine[2, p - start] = lost[p, both_score]
+                    mine[3, p - start] = lost[p, answered]
+                for s in range(4):
+                    if weights[s] > 0:
+                        loss, random = extended(mine[s, :stop - start], chance[start:stop], core[start:stop])
+                        total += weights[s] * shares[b] * loss / random
             errors[k] = total
         errors.sort()
         out[n] = errors[cut:len(errors) - cut].mean()
@@ -68,7 +78,7 @@ class Finals:
 
     def __init__(self, space):
         self.space, self.comparisons = space, grammar.comparisons()
-        inside = space.unit.max(axis=-1) > 0  # the points that count
+        inside = space.chance > 0  # the points that weigh anything
         self.maps = np.ascontiguousarray(space.maps[:, :, inside].transpose(0, 2, 1) + 1)
         winners = np.array([space.map_of(duel) for duel in duels(space.store)])[:, :, inside] + 1
         winners = winners.reshape(len(self.comparisons), -1, *winners.shape[1:]).transpose(0, 3, 2, 1)
@@ -77,16 +87,18 @@ class Finals:
         self.won = np.zeros((*winners.shape[:3], len(each), len(each)), np.int8)  # of every comparison
         self.won[..., a, b] = self.won[..., b, a] = winners
         self.won[..., each, each] = self.won[..., each, 0] = self.won[..., 0, each] = each
-        self.lost = np.roll(space.unit[inside], 1, axis=1)  # the last column is that of no winner
+        self.lost = np.roll(space.lost[inside], 1, axis=1)  # the last column is that of no winner
+        self.chance, self.core = space.chance[inside], space.core[inside]
         self.frontrunners = space.frontrunners[inside] + 1
-        self.starts = np.append(0, np.cumsum(inside.sum(axis=(1, 2))))
+        self.starts = np.append(0, np.cumsum(inside.reshape(len(inside), len(SHARES), -1).sum(axis=-1)))
 
     def errors(self, comparison: int, pairs: np.ndarray) -> np.ndarray:
         """J without the cost of the size of the finals of pairs (N, 2) of items in a comparison, by its index."""
         out, cut = np.empty(len(pairs)), int(TRIM * len(self.space.configs))
-        weights = np.array([WEIGHTS[name] for name in SCENARIOS])
+        weights, shares = np.array([WEIGHTS[name] for name in SCENARIOS]), np.array([weight for _, weight in SHARES])
         in_chunks(lambda start, stop: _errors(pairs[start:stop], self.maps, self.won[comparison], self.lost,
-                                              self.frontrunners, self.starts, weights, cut, out[start:stop]),
+                                              self.chance, self.core, self.frontrunners, self.starts, weights,
+                                              shares, cut, out[start:stop]),
                   len(pairs), CHUNK)
         return out
 

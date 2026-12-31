@@ -5,7 +5,7 @@ import pytest
 
 from yeelab.build.methods import METHODS
 from yeelab.margin import regions
-from yeelab.margin.metrics import voronoi_agreement
+from yeelab.margin.metrics import extended_agreement
 from yeelab.voting import CYCLE
 
 from yeesearch.configs import SETS, Config, random_configs, web_configs
@@ -20,16 +20,18 @@ def prepared():
     return Prepared.of(CONFIG, 12)
 
 
-def test_relative_error_is_the_metric_with_cycles_worst():
-    scorer = Scorer(CONFIG, 20, "marginal")
-    coords = regions.grid(20, CONFIG.model.pixels)[0]
-    points = np.stack(np.meshgrid(coords, coords, indexing="ij"), axis=-1)
-    winner = regions.nearest(CONFIG.array, points)[0]
-    winner = (winner + 1) % 5
+def test_relative_error_is_that_of_the_web_ui():
+    """Its square, on the same grid at the geometric medians; a cycle loses what the farthest candidate does."""
+    scorer, (keep, points) = Scorer(CONFIG, 20), regions.geometric_grid(CONFIG.model, 20)
+    winner = (regions.nearest(CONFIG.array, points)[0] + 1) % 5
+    winner[:6] = np.linalg.norm(points[:6, :, None] - CONFIG.array, axis=-1).argmax(axis=-1)
+    every = np.zeros(scorer.chance.shape, dtype=int)
+    every[np.ix_(keep, keep)] = winner
+    expected = (extended_agreement(CONFIG.array, points, winner, CONFIG.deviation)[0]["relative"] / 100) ** 2
+    assert scorer.relative(every) == pytest.approx(expected)
     winner[:6] = CYCLE
-    region = voronoi_agreement(CONFIG.array, points, winner, CONFIG.deviation, cycles="worst")["region"]
-    assert scorer.relative(winner) == pytest.approx(region["error"] / region["random"])
-    assert scorer.relative(regions.nearest(CONFIG.array, points)[0]) == pytest.approx(0)
+    every[np.ix_(keep, keep)] = winner
+    assert scorer.relative(every) == pytest.approx(expected)
 
 
 @pytest.mark.parametrize("name", ["fptp", "irv", "star", "mj", "koth", "smj_two"])
@@ -61,7 +63,7 @@ def test_restricted_voters_keep_only_what_is_needed(prepared):
 
 
 def test_objective_weighs_the_scenarios(prepared):
-    """J = half each of both camps burying and of the answered burial, the mean over the
+    """J = a quarter of both camps burying and the rest of the answered burial, the mean over the
     random share of burying voters, without the best and the worst configuration of 20, +
     NODE_COST size; burial does not change FPTP, whose first choices stay."""
     at, weights = np.array(SHARES).T
@@ -73,7 +75,7 @@ def test_objective_weighs_the_scenarios(prepared):
     result = objective(METHODS["fptp"], {"sincere": [0.1, 0.3], "both_first": [0.2, 0.4], "both_score": [0.4, 0.6],
                                          "answered": [0.0, 0.2]})
     assert [result[key] for key in ("sincere", "both", "answered", "size")] == pytest.approx([0.2, 0.4, 0.1, 2.09])
-    assert result["J"] == pytest.approx((0.4 + 0.1) / 2 + 2.09 * NODE_COST)
+    assert result["J"] == pytest.approx(0.4 / 4 + 0.1 * 3 / 4 + 2.09 * NODE_COST)
     trimmed = objective(METHODS["fptp"], {name: [0.1] * 18 + [0.9, 0.0] for name in SCENARIOS})
     assert trimmed["sincere"] == pytest.approx(0.1)
 

@@ -4,7 +4,7 @@ where some of the voters bury, over a set of configurations; lower is better.
     J = trimmed mean over configurations k of sum over SCENARIOS s of WEIGHTS[s] e_ks(m) + NODE_COST size(m)
 
 No one knows how voters would bury, and a method searched for against one model of burial
-may be good against that one only. So half of J is a stress test and half a burial that
+may be good against that one only. So a quarter of J is a stress test and the rest a burial that
 pays (scenarios):
 
     sincere     no one buries: reported, but of no weight in J
@@ -32,14 +32,15 @@ costs what is inside it, once a method, and each block written; a part used twic
 condition and in a branch) is written once, and one repeated with a change costs only the
 change.
 
-e_ks is the error of the method over the error of a random winner, REGION of it that on
-the focus region of the Yee diagram of k (around the candidates) and WHOLE of it that on
-the whole diagram (yeelab.margin.metrics.voronoi_agreement with cycles="worst": a point
-without a winner counts as won by the farthest candidate), each point of the voter grid
-drawn at the geometric median of its voters as the web UI starts (PIXEL_MEDIAN). The mean
-leaves out the TRIM of the configurations the method does best on and the TRIM it does
-worst on, so that a few configurations do not decide it. A method that fails or takes too
-long scores inf (yeesearch.pool).
+e_ks is the error of the method over the error of a random winner, on the focus region of the
+Yee diagram of k (around the candidates) and the places of errors beyond it, weighing less the
+farther they are from it (yeelab.margin.metrics.extended_agreement, but a point without a
+winner counts as won by the farthest candidate), each point of the voter grid
+drawn at the geometric median of its voters as the web UI starts (PIXEL_MEDIAN). The web UI shows
+its square root; J is the mean of e itself: 40 % there in half of the configurations and 0 in the rest is
+twice as bad as 20 % in all. The mean leaves out the TRIM of the configurations the method
+does best on and the TRIM it does worst on, so that a few configurations do not decide it. A
+method that fails or takes too long scores inf (yeesearch.pool).
 
 What a method elects in the burials of one share follows from what it elects where the
 voters vote in one of five ways (STATES, elected)."""
@@ -52,6 +53,7 @@ from functools import cached_property
 from itertools import count
 
 import numpy as np
+from numba import njit
 from scipy.special import roots_jacobi
 
 from yeelab.build import Burial, Highest, Tally, Winner
@@ -60,7 +62,7 @@ from yeelab.build.methods import score_ballot
 from yeelab.build.strategic import POLL, burying
 from yeelab.build.voters import FIRST, PAIRWISE, PROFILE, Ballots, Voters
 from yeelab.margin import regions, shares
-from yeelab.margin.metrics import FOCUS_ROUND, _area_weights, focus_distance
+from yeelab.margin.metrics import FOCUS_FADE, FOCUS_ROUND, _area_weights, _scale, extended, fade, focus_distance
 
 from yeesearch.complexity import complexity
 from yeesearch.configs import Config
@@ -87,17 +89,17 @@ def representative(mean: float, deviation: float, count: int) -> tuple[tuple[flo
 SHARES = representative(*BURYING, 2)
 BURIED = f"bury{BURYING[0]:g}-{BURYING[1]:g}x{len(SHARES)}"  # what results over SHARES are kept by
 SCORE_POLL = Highest(Tally(score_ballot), n=2)  # the two with the highest mean scores
-# of each scenario in J (2026-12-30; before a third sincere, a third the both, a third answered, all at one share)
-WEIGHTS = {"sincere": 0.0, "both_first": 1 / 4, "both_score": 1 / 4, "answered": 1 / 2}
+# of each scenario in J (2026-12-31; before 1/4, 1/4 and 1/2)
+WEIGHTS = {"sincere": 0.0, "both_first": 1 / 8, "both_score": 1 / 8, "answered": 3 / 4}
 SCENARIOS = tuple(WEIGHTS)
 # how the voters vote in each state: sincerely, or burying against the frontrunners of a poll, those of both camps
 # (None) or only those of the camp of the first or of the second frontrunner
 STATES = ((None, None), (POLL, None), (SCORE_POLL, None), (SCORE_POLL, 0), (SCORE_POLL, 1))
-NODE_COST = 0.0001  # a unit of complexity: 15 of them cost 0.0015, a tenth of a typical J (0.0003 before 2026-10-28)
+NODE_COST = 0.00015  # a unit of complexity: 15 of them cost 0.0023, an eighth of a typical J (0.0001 before 2026-12-31)
 TRIM = 0.05  # of the configurations left out of J's mean at each end, for each method
 PIXEL_MEDIAN = "geometric"  # where a point of the voter grid is drawn: as the web UI starts (Scorer)
-REGION, WHOLE = 0.8, 0.2  # of the error around the candidates and on the whole diagram (2026-10-28; 1 and 0 before)
-SCORER = f"{PIXEL_MEDIAN}-whole{WHOLE:g}-{'-'.join(SCENARIOS)}"  # what the errors are of: caches are kept apart by it
+# what the errors are of: caches are kept apart by it (before 2026-12-31 0.8 of the focus region, 0.2 of the diagram)
+SCORER = f"{PIXEL_MEDIAN}-fade{FOCUS_FADE:g}-{'-'.join(SCENARIOS)}"
 MEMO_BYTES = 256 * 2**20  # of the results of subtrees a process remembers (Memo)
 
 
@@ -123,18 +125,27 @@ def elected(states: np.ndarray, frontrunners: np.ndarray) -> np.ndarray:
     return np.stack([sincere, both_first, both_score, answered])
 
 
-class Scorer:
-    """The loss of every candidate at every point of the grid of one configuration, and
-    what each point weighs, to score many methods' winners fast: relative(winner) is
-    REGION voronoi_agreement(..., cycles="worst")["region"] error over random and WHOLE
-    the same of "diagram", the sum over the points of the loss times `scale`."""
+@njit(cache=True, nogil=True, error_model="numpy")
+def _sums(winners, lost, chance, core, out):
+    """metrics.extended of each of `winners` (N, points), negative for no one, into `out` (N, 2)."""
+    mine = np.empty(len(chance))
+    for n in range(len(winners)):
+        for p in range(len(chance)):
+            mine[p] = lost[p, winners[n, p]]
+        out[n] = extended(mine, chance, core)
 
-    def __init__(self, config: Config, size: int, pixel_median: str = PIXEL_MEDIAN, whole: float = WHOLE):
+
+class Scorer:
+    """What every winner loses at every point of the grid of one configuration, to score many
+    methods' winners fast: `lost` (G, G, C + 1), the last where no one wins, that of the farthest
+    candidate; `chance` (G, G) what a random winner does; both times what the point weighs; and
+    `core` (G, G), the points of the focus region, which always count (metrics.extended_agreement)."""
+
+    def __init__(self, config: Config, size: int, pixel_median: str = PIXEL_MEDIAN):
         """`pixel_median` "geometric": each point of the voter grid drawn at the geometric
         median of its voters, as the web UI starts (regions.geometric_grid), the points it
         does not keep weighing 0; "marginal": at the median of each coordinate, the
-        library's default and the search's before 2026-10-28. `whole`: the part of the error
-        on the whole diagram, the rest around the candidates."""
+        library's default and the search's before 2026-10-28."""
         candidates = config.array
         coords = regions.grid(size, config.model.pixels)[0]
         keep = np.ones(len(coords), dtype=bool)
@@ -142,28 +153,28 @@ class Scorer:
             keep, points = regions.geometric_grid(config.model, size)
         else:
             points = np.stack(np.meshgrid(coords, coords, indexing="ij"), axis=-1)
-        pairwise = np.linalg.norm(candidates[:, None] - candidates[None], axis=-1)[np.triu_indices(len(candidates), 1)]
-        pairwise = pairwise[pairwise > 0]
-        scale = float(np.median(pairwise)) if len(pairwise) else 1.0
         distances = np.linalg.norm(points[..., None, :] - candidates, axis=-1)
         regret = distances - distances.min(axis=-1, keepdims=True)
-        weights = _area_weights(points)
-        focus = weights * (focus_distance(points, candidates, config.deviation) <= FOCUS_ROUND * config.deviation)
+        every = regret / (regret + _scale(candidates))
+        away = focus_distance(points, candidates, config.deviation) - FOCUS_ROUND * config.deviation
+        away -= max(away.min(), 0)  # a region too small for the grid: the nearest point
+        weight = _area_weights(points) * fade(away, config.deviation)
         kept = np.ix_(keep, keep)
-        self.every = np.zeros((len(coords), len(coords), len(candidates)))  # (G, G, C)
-        self.every[kept] = regret / (regret + scale)
-        self.worst = self.every.max(axis=-1)
-        self.scale = np.zeros((len(coords), len(coords)))  # what each point's loss adds to relative()
-        for part, area in ((1 - whole, focus if focus.sum() > 0 else weights), (whole, weights)):
-            if part:
-                spread = np.zeros((len(coords), len(coords)))
-                spread[kept] = area / area.sum()
-                self.scale += part * spread / float((self.every.mean(axis=-1) * spread).sum())
+        self.lost = np.zeros((len(coords), len(coords), len(candidates) + 1))
+        self.lost[kept] = np.concatenate([every, every.max(axis=-1, keepdims=True)], axis=-1) * weight[..., None]
+        self.chance, self.core = np.zeros(self.lost.shape[:2]), np.zeros(self.lost.shape[:2], dtype=bool)
+        self.chance[kept], self.core[kept] = every.mean(axis=-1) * weight, away <= 0
+
+    def sums(self, winners: np.ndarray) -> np.ndarray:
+        """(..., 2): what winners (..., G, G) lose where it counts, and what a random winner does there."""
+        flat = np.ascontiguousarray(np.maximum(winners, -1).reshape(-1, self.chance.size), dtype=np.int64)
+        out = np.empty((len(flat), 2))
+        _sums(flat, self.lost.reshape(self.chance.size, -1), self.chance.ravel(), self.core.ravel(), out)
+        return out.reshape(*winners.shape[:-2], 2)
 
     def relative(self, winner: np.ndarray) -> float:
-        chosen = np.take_along_axis(self.every, np.maximum(winner, 0)[..., None], axis=-1)[..., 0]
-        loss = np.where(winner >= 0, chosen, self.worst)
-        return float((loss * self.scale).sum())
+        loss, chance = self.sums(winner)
+        return float(loss / chance)
 
 
 def restricted(voters: Voters, needs: frozenset) -> Voters:
@@ -540,7 +551,7 @@ def objective(method, scenario_errors: dict[str, list[float]]) -> dict:
     """J and its parts from errors(): the error of sincere voters, of both camps burying
     (the mean of the two polls) and of the answered burial, each the mean over the
     configurations J keeps (trimmed: those of the TRIM lowest and highest weighed errors
-    left out), so that J = (both + answered) / 2 + NODE_COST size."""
+    left out), so that J = both / 4 + 3/4 answered + NODE_COST size."""
     each = weighed(scenario_errors)
     kept = trimmed(each)
     mean = {name: float(np.mean(np.asarray(scenario_errors[name])[kept])) for name in SCENARIOS}
