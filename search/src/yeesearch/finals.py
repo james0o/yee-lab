@@ -5,7 +5,7 @@ longer than those the library enumerates: search_7 and its variants are finals.
 
 Who beats whom does not depend on A and B, so the maps of the library and of the duel of every
 two candidates (duels) give what a final elects at every point in each of evaluate.STATES
-without running a block, and J but for its cost of the size exactly: the answered burial and
+without running a block, and J but for its cost of the size exactly: the answered tactics and
 the trimmed mean too."""
 
 import itertools
@@ -38,12 +38,13 @@ def duels(store: MapStore) -> list[str]:
 @njit(cache=True, nogil=True, error_model="numpy")
 def _errors(pairs, maps, won, lost, chance, core, frontrunners, starts, weights, shares, cut, out):
     """J without the cost of the size of the finals of `pairs` (N, 2) of the methods of `maps`
-    (P, points, 5), the candidates counted from 1, 0 no one: `won` (points, 5, W, W) who beats
+    (P, points, 11), the candidates counted from 1, 0 no one: `won` (points, 11, W, W) who beats
     whom, `lost` (points, W) what each winner loses, `chance` a random one, `core` the points that
     always count (evaluate.Scorer); those of a configuration and of one of the `shares`, by their
     weights, start at `starts`; `cut` configurations are left out at each end of the mean."""
     errors = np.empty((len(starts) - 1) // len(shares))
-    mine = np.empty((4, np.diff(starts).max()))  # what the winner of each scenario loses at each point
+    # what the winner of each scenario loses at each point, but of "unanswered", which has no weight
+    mine = np.empty((4, np.diff(starts).max()))
     for n in range(len(pairs)):
         first, second = maps[pairs[n, 0]], maps[pairs[n, 1]]
         for k in range(len(errors)):
@@ -55,10 +56,14 @@ def _errors(pairs, maps, won, lost, chance, core, frontrunners, starts, weights,
                     both_score = won[p, 2, first[p, 2], second[p, 2]]
                     answered = sincere
                     for camp in range(2):  # as evaluate.elected
-                        one, other, alone = frontrunners[p, camp], frontrunners[p, 1 - camp], 3 + camp
-                        if (sincere == other and both_score != other
-                                and won[p, alone, first[p, alone], second[p, alone]] == one):
-                            answered = one
+                        one, other = frontrunners[p, camp], frontrunners[p, 1 - camp]
+                        if sincere != other:
+                            continue
+                        for alone, answer in ((3 + camp, 5 + camp), (7 + camp, 9 + camp)):  # burying, a pushover
+                            if (won[p, alone, first[p, alone], second[p, alone]] == one
+                                    and won[p, answer, first[p, answer], second[p, answer]] != other
+                                    and (alone > 4 or both_score != other)):
+                                answered = one
                     mine[0, p - start] = lost[p, sincere]
                     mine[1, p - start] = lost[p, won[p, 1, first[p, 1], second[p, 1]]]
                     mine[2, p - start] = lost[p, both_score]

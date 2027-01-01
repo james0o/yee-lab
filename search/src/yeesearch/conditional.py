@@ -6,7 +6,7 @@ The loss of a method at a point depends only on its winner there, but which poin
 focus region count depends on the whole method (metrics.extended_agreement). With the error of a
 good method in its place it does not (Search.linear), so with l_X[p] the part
 of J that the winner of X at the point p adds (p a point of a configuration in one of the
-STATES of the voters where a share of them bury: the weights of its scenario and of the
+STATES of the voters where a share of them vote tactically: the weights of its scenario and of the
 share (evaluate.SHARES) over the number of configurations, times what Search.linear has for
 the winner),
 
@@ -20,8 +20,8 @@ c . l_A of all conditions with all primitives are a matrix product: every condit
 every pair at once. What A and B share is taken off for the BEST of each (Search.run), and
 what a part that repeats another with a change saves for the best of all (candidates).
 
-That is exact but for the points beyond the focus region and the answered burial: whether
-burial pays depends on whom the whole Conditional elects with it and without it, not on A
+That is exact but for the points beyond the focus region and the answered tactics: whether
+one pays depends on whom the whole Conditional elects with it and without it, not on A
 and B alone. The products share it out between the states
 (Search.losses), and the best of them are scored exactly (Space.score).
 The conditions, each true or false at every point in every state:
@@ -155,7 +155,7 @@ def as_tree(value):
 
 class Space:
     """The maps of methods on the configurations of a set: of the `items` (trees),
-    (P, 5, K, R, G) int8, in each of evaluate.STATES, the grids (G, G) of every share of
+    (P, 11, K, R, G) int8, in each of evaluate.STATES, the grids (G, G) of every share of
     burying voters one below another (primitives.shape), and of MEASURES; and what each
     winner loses at every point (evaluate.Scorer), to score any tree of them."""
 
@@ -202,18 +202,18 @@ class Space:
         return Space(self.store, self.items + new, maps, self.pixel_median, self.probes)
 
     def winners(self, maps: np.ndarray) -> np.ndarray:
-        """The winners (..., 4, K, R, G) in SCENARIOS of maps (..., 5, K, R, G)."""
+        """The winners (..., 5, K, R, G) in SCENARIOS of maps (..., 11, K, R, G)."""
         return np.moveaxis(elected(np.moveaxis(maps, -4, 0), self.frontrunners), 0, -4)
 
     def sums(self, maps: np.ndarray) -> np.ndarray:
-        """Scorer.sums (..., 4, K, S, 2) of maps (..., 5, K, R, G), in each scenario, configuration and
+        """Scorer.sums (..., 5, K, S, 2) of maps (..., 11, K, R, G), in each scenario, configuration and
         share of burying voters."""
         winners = self.winners(maps)
         by_share = winners.reshape(*winners.shape[:-2], len(SHARES), -1, winners.shape[-1])
         return np.stack([scorer.sums(by_share[..., k, :, :, :]) for k, scorer in enumerate(self.scorers)], axis=-3)
 
     def errors(self, maps: np.ndarray) -> np.ndarray:
-        """The relative errors (..., 4, K) of maps (..., 5, K, R, G): Scorer.relative of
+        """The relative errors (..., 5, K) of maps (..., 11, K, R, G): Scorer.relative of
         each scenario and configuration, the weighed mean over the shares."""
         loss, chance = np.moveaxis(self.sums(maps), -1, 0)
         return loss / chance @ np.array([weight for _, weight in SHARES])
@@ -264,7 +264,7 @@ class Space:
         return [self.index[item] for item in condition[1:]]
 
     def map_of(self, tree) -> np.ndarray:
-        """The winners (5, K, R, G) of a method tree."""
+        """The winners (11, K, R, G) of a method tree."""
         if tree in self.index:
             return self.maps[self.index[tree]]
         if tree in self.probe_index:
@@ -277,7 +277,7 @@ class Space:
         return np.where(self.mask_of(tree[1]), self.map_of(tree[2]), self.map_of(tree[3]))
 
     def mask_of(self, condition) -> np.ndarray:
-        """Where (5, K, R, G) a condition tree is true."""
+        """Where (11, K, R, G) a condition tree is true."""
         kind = condition[0]
         if kind in ("elects", "holds"):
             return self.map_of(condition[1]) >= 0
@@ -385,11 +385,11 @@ class Search:
     the points can; the search sums over the configurations kept by their difficulty, the
     median error over the items (a method's best and worst configurations are mostly the
     easiest and the hardest for all). For that, for the points beyond the focus region (linear)
-    and for the answered burial (losses), the best of the search are scored exactly (Space.score)."""
+    and for the answered tactics (losses), the best of the search are scored exactly (Space.score)."""
 
     def __init__(self, space: Space):
         self.space = space
-        batches = [slice(start, start + 256) for start in range(0, len(space.items), 256)]
+        batches = [slice(start, start + 128) for start in range(0, len(space.items), 128)]
         sums = np.concatenate([space.sums(space.maps[batch]) for batch in batches])
         weights = [WEIGHTS[name] for name in SCENARIOS]
         errors = np.einsum("pskb,s,b->pk", sums[..., 0] / sums[..., 1], weights, [weight for _, weight in SHARES])
@@ -416,11 +416,11 @@ class Search:
         self.probe_flat = self.read(space.probe_maps)
 
     def read(self, maps: np.ndarray) -> np.ndarray:
-        """Maps or measures (P, 5, K, R, G) on the active points."""
+        """Maps or measures (P, 11, K, R, G) on the active points."""
         return np.ascontiguousarray(maps.reshape(len(maps), self.active.size)[:, self.columns])
 
     def linear(self, sums: np.ndarray) -> np.ndarray:
-        """What each winner adds to the relative error at every point, (4, K, R, G, width) in SCENARIOS, for
+        """What each winner adds to the relative error at every point, (5, K, R, G, width) in SCENARIOS, for
         methods about as good as the best, those of `sums` (Space.sums). The error e is the level at which
         F = (loss - e chance) of the focus region + the sum of max(loss - e chance, 0) beyond it is 0
         (metrics.extended). F at another level l is a sum over the points, and e is about l + F / N, N what a
@@ -432,7 +432,7 @@ class Search:
         median = np.argsort(each, axis=0, kind="stable")[(len(each) - 1) // 2][None]
         side = space.chance.shape[1] // len(SHARES)  # the points of a share, one below another
 
-        def rows(values):  # (4, K, S) at each point, (4, K, R, 1, 1)
+        def rows(values):  # (5, K, S) at each point, (5, K, R, 1, 1)
             return np.repeat(values, side, axis=-1)[..., None, None]
 
         level, counted = (rows(np.take_along_axis(of, median, axis=0)[0]) for of in (each, sums[..., 1]))
@@ -443,24 +443,30 @@ class Search:
                                 np.maximum(space.lost - level * chance, 0) / counted)
 
     def losses(self, maps: np.ndarray) -> np.ndarray:
-        """What methods of maps (P, 5, K, R, G) add to the weighed error of their
-        configuration at every point, by the state of the voters. The answered burial is of
+        """What methods of maps (P, 11, K, R, G) add to the weighed error of their
+        configuration at every point, by the state of the voters. The answered tactics are of
         several states: what the sincere winner loses is of the sincere votes, and what the
-        burial makes worse, where it pays, of the votes where the camp that gains by it
-        buries alone, where a condition may no longer hold. What it makes better stays with
-        the sincere votes: else a Conditional would be credited with the burial of a bad
-        method without paying for that method's sincere winner."""
+        tactic that pays makes worse of the votes where the camp that gains by it buries alone,
+        or helps a pushover alone if it does not win by burying, where a condition may no longer
+        hold. What it makes better stays with the sincere votes: else a Conditional would be
+        credited with the tactics against a bad method without paying for that method's sincere
+        winner. Those who answer add nothing."""
         winners = self.space.winners(maps)
         index = np.where(winners < 0, self.space.cycle, winners).astype(np.intp)
         k, i, j = np.ogrid[tuple(slice(size) for size in winners.shape[2:])]
         alone, both_first, both_score, answered = (self.unit[s][k, i, j, index[:, s]] for s in range(4))
-        sincere = self.unit[3][k, i, j, index[:, 0]]  # as part of the answered burial
+        sincere = self.unit[3][k, i, j, index[:, 0]]  # as part of the answered tactics
         worse = np.maximum(answered - sincere, 0)
-        second = winners[:, 0] == self.space.frontrunners[..., 0]  # the first wins: the camp of the second may gain
-        return np.stack([WEIGHTS["sincere"] * alone + WEIGHTS["answered"] * (answered - worse),
-                         WEIGHTS["both_first"] * both_first, WEIGHTS["both_score"] * both_score,
-                         WEIGHTS["answered"] * np.where(second, 0, worse),
-                         WEIGHTS["answered"] * np.where(second, worse, 0)], axis=1)
+        lost = np.zeros(maps.shape)
+        lost[:, 0] = WEIGHTS["sincere"] * alone + WEIGHTS["answered"] * (answered - worse)
+        lost[:, 1], lost[:, 2] = WEIGHTS["both_first"] * both_first, WEIGHTS["both_score"] * both_score
+        for camp in (0, 1):  # the one whose frontrunner wins by the tactic
+            mine = self.space.frontrunners[..., camp]
+            gains = winners[:, 0] == self.space.frontrunners[..., 1 - camp]
+            buries = maps[:, 3 + camp] == mine
+            lost[:, 3 + camp] = WEIGHTS["answered"] * np.where(gains & buries, worse, 0)
+            lost[:, 7 + camp] = WEIGHTS["answered"] * np.where(gains & ~buries, worse, 0)
+        return lost
 
     def mask(self, condition) -> np.ndarray:
         """Where on the active points a condition tree is true."""
@@ -914,7 +920,7 @@ def candidates(space: Space, conditions: Conditions, pool: Pool, count: int, cos
     """The `count` best Conditionals of a pool, scored exactly, of those alike on every
     point of every scenario only the best, by J with the cost `cost` of a unit of complexity.
     The pool's J does not take off what a part that repeats another with a change saves: the
-    first REFINED are ordered by their very complexity. Nor is it exact for the answered burial
+    first REFINED are ordered by their very complexity. Nor is it exact for the answered tactics
     (Search), so ten times `count` are scored."""
     def tree_of(k: int):
         return conditions.tree(int(pool.condition[k]), int(pool.a[k]), int(pool.b[k]))

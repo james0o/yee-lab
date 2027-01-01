@@ -1,10 +1,10 @@
 """The objective of the search: how far a method's winners are from the nearest candidate,
-where some of the voters bury, over a set of configurations; lower is better.
+where some of the voters vote tactically, over a set of configurations; lower is better.
 
     J = trimmed mean over configurations k of sum over SCENARIOS s of WEIGHTS[s] e_ks(m) + NODE_COST size(m)
 
 No one knows how voters would bury, and a method searched for against one model of burial
-may be good against that one only. So a quarter of J is a stress test and the rest a burial that
+may be good against that one only. So a quarter of J is a stress test and the rest a tactic that
 pays (scenarios):
 
     sincere     no one buries: reported, but of no weight in J
@@ -12,9 +12,20 @@ pays (scenarios):
                 pay, against the two candidates with the most first choices (Burial's
                 default poll, the burial of the web UI as it starts)
     both_score  the same against the two with the highest mean scores (SCORE_POLL)
-    answered    a camp buries only where that pays and the camp of the winner has no answer
-                to it (Burial only_if_pays, answered), against the two with the highest mean
-                scores
+    answered    the camp of the frontrunner who loses buries the winner, or helps a weak third
+                candidate too, a pushover theirs would beat in a runoff, only where that pays
+                and the camp of the winner has no answer to it (Burial only_if_pays, answered,
+                pushover), against the two with the highest mean scores
+    unanswered  the same where the camp of the winner does not answer: reported, but of no
+                weight in J
+
+The pushover is the candidate with the highest mean score of those that the camp's own beats
+head to head (strategic.pushed): one for a camp and a point, the same for every method. Those who
+help it give it the top score and rank it directly below their first choice, and bury the winner.
+The camp of the winner answers a burial by burying back, or the pushover as well, and the help by
+burying both. With every candidate raised or buried by either camp instead, whichever pays and
+whichever answer holds, the answered errors of 19 methods are 0.0003 more or less on average, and
+0.0014 at most (2027-01-01, 228 configurations of no set).
 
 Nor does anyone know how many would, and it differs between elections: the share of the
 voters who bury is random, of the Beta distribution with the mean and the standard deviation
@@ -42,8 +53,8 @@ twice as bad as 20 % in all. The mean leaves out the TRIM of the configurations 
 does best on and the TRIM it does worst on, so that a few configurations do not decide it. A
 method that fails or takes too long scores inf (yeesearch.pool).
 
-What a method elects in the burials of one share follows from what it elects where the
-voters vote in one of five ways (STATES, elected)."""
+What a method elects in the scenarios of one share follows from what it elects where the
+voters vote in one of eleven ways (STATES, elected)."""
 
 import math
 from collections import OrderedDict
@@ -59,7 +70,7 @@ from scipy.special import roots_jacobi
 from yeelab.build import Burial, Highest, Tally, Winner
 from yeelab.build.blocks import Block, Condition
 from yeelab.build.methods import score_ballot
-from yeelab.build.strategic import POLL, burying
+from yeelab.build.strategic import POLL, burying, pushed
 from yeelab.build.voters import FIRST, PAIRWISE, PROFILE, Ballots, Voters
 from yeelab.margin import regions, shares
 from yeelab.margin.metrics import FOCUS_FADE, FOCUS_ROUND, _area_weights, _scale, extended, fade, focus_distance
@@ -89,12 +100,17 @@ def representative(mean: float, deviation: float, count: int) -> tuple[tuple[flo
 SHARES = representative(*BURYING, 2)
 BURIED = f"bury{BURYING[0]:g}-{BURYING[1]:g}x{len(SHARES)}"  # what results over SHARES are kept by
 SCORE_POLL = Highest(Tally(score_ballot), n=2)  # the two with the highest mean scores
-# of each scenario in J (2026-12-31; before 1/4, 1/4 and 1/2)
-WEIGHTS = {"sincere": 0.0, "both_first": 1 / 8, "both_score": 1 / 8, "answered": 3 / 4}
+PUSHOVER = Tally(score_ballot)  # the count that a camp chooses the third candidate to help by (Burial)
+# of each scenario in J (2026-12-31; before 1/4, 1/4 and 1/2); "answered" with pushovers since 2027-01-01
+WEIGHTS = {"sincere": 0.0, "both_first": 1 / 8, "both_score": 1 / 8, "answered": 3 / 4, "unanswered": 0.0}
 SCENARIOS = tuple(WEIGHTS)
-# how the voters vote in each state: sincerely, or burying against the frontrunners of a poll, those of both camps
-# (None) or only those of the camp of the first or of the second frontrunner
-STATES = ((None, None), (POLL, None), (SCORE_POLL, None), (SCORE_POLL, 0), (SCORE_POLL, 1))
+# what a camp does: it buries the other frontrunner, or helps its pushover too, or buries that of the other camp too
+BURY, PUSH, BOTH = "bury", "push", "both"
+# how the voters vote in each state: sincerely, or against the frontrunners of a poll as the camp of the first one
+# and that of the second do, None that it votes sincerely
+STATES = ((None, None, None), (POLL, BURY, BURY), (SCORE_POLL, BURY, BURY),
+          (SCORE_POLL, BURY, None), (SCORE_POLL, None, BURY), (SCORE_POLL, BURY, BOTH), (SCORE_POLL, BOTH, BURY),
+          (SCORE_POLL, PUSH, None), (SCORE_POLL, None, PUSH), (SCORE_POLL, PUSH, BOTH), (SCORE_POLL, BOTH, PUSH))
 NODE_COST = 0.00015  # a unit of complexity: 15 of them cost 0.0023, an eighth of a typical J (0.0001 before 2026-12-31)
 TRIM = 0.05  # of the configurations left out of J's mean at each end, for each method
 PIXEL_MEDIAN = "geometric"  # where a point of the voter grid is drawn: as the web UI starts (Scorer)
@@ -104,25 +120,29 @@ MEMO_BYTES = 256 * 2**20  # of the results of subtrees a process remembers (Memo
 
 
 def scenarios(method, share: float) -> dict:
-    """{name: method as the voters vote} of SCENARIOS, `share` of them burying."""
+    """{name: method as the voters vote} of SCENARIOS, `share` of them voting tactically."""
     return {"sincere": method, "both_first": Burial(method, share),
             "both_score": Burial(method, share, poll=SCORE_POLL),
-            "answered": Burial(method, share, poll=SCORE_POLL, only_if_pays=True, answered=True)}
+            "answered": Burial(method, share, poll=SCORE_POLL, only_if_pays=True, answered=True, pushover=PUSHOVER),
+            "unanswered": Burial(method, share, poll=SCORE_POLL, only_if_pays=True, pushover=PUSHOVER)}
 
 
 def elected(states: np.ndarray, frontrunners: np.ndarray) -> np.ndarray:
-    """The winners (4, ...) of SCENARIOS from the winners (5, ...) of STATES at the same
+    """The winners (5, ...) of SCENARIOS from the winners (11, ...) of STATES at the same
     points, whose frontrunners by SCORE_POLL are `frontrunners` (..., 2). The answered
-    burial goes as Burial has it: where one frontrunner wins sincerely, the other one wins
-    instead if it does with its camp burying alone, unless the first one still wins with
-    both camps burying."""
-    sincere, both_first, both_score, *alone = states
-    answered = sincere
+    tactics go as Burial has them: where one frontrunner wins sincerely, the other one wins
+    instead if it does with its camp burying or helping a pushover alone, unless the first one
+    still wins with its camp answering that."""
+    sincere, both_first, both_score = states[:3]
+    answered, unanswered = sincere, sincere
     for camp in (0, 1):
         mine, other = frontrunners[..., camp], frontrunners[..., 1 - camp]
-        pays = (sincere == other) & (both_score != other) & (alone[camp] == mine)
-        answered = np.where(pays, mine, answered)
-    return np.stack([sincere, both_first, both_score, answered])
+        buries, helps = states[3 + camp] == mine, states[7 + camp] == mine
+        unanswered = np.where((sincere == other) & (buries | helps), mine, unanswered)
+        buries &= (both_score != other) & (states[5 + camp] != other)
+        helps &= states[9 + camp] != other
+        answered = np.where((sincere == other) & (buries | helps), mine, answered)
+    return np.stack([sincere, both_first, both_score, answered, unanswered])
 
 
 @njit(cache=True, nogil=True, error_model="numpy")
@@ -221,10 +241,19 @@ class MemoGrid:
             return self.grid.moved_grades(a, b, cells, mask)
         return self._remembered("moved_grades", cells, a, b)
 
-    def moved(self, a, b, bury, compromise, cells, tie_weight=0.0, mask=None):
+    def third_grades(self, a, b, third, cells, mask=None):
         if mask is not None:
-            return self.grid.moved(a, b, bury, compromise, cells, tie_weight, mask)
-        return self._remembered("moved", cells, a, b, bury, compromise, tie_weight=tie_weight)
+            return self.grid.third_grades(a, b, third, cells, mask)
+        return self._remembered("third_grades", cells, a, b, third)
+
+    def moved(self, a, b, bury, compromise, cells, tie_weight=0.0, thirds=(None, None), mask=None):
+        if mask is not None or compromise:
+            return self.grid.moved(a, b, bury, compromise, cells, tie_weight, thirds, mask)
+        # those who bury a and those who bury b, each in proportion to their share: remembered as if all did
+        camps = zip(bury if isinstance(bury, tuple) else (bury, bury), ((1.0, 0.0), (0.0, 1.0)),
+                    ((thirds[0], None), (None, thirds[1])))
+        return sum(share * self._remembered("moved", cells, a, b, one, 0.0, tie_weight=tie_weight, thirds=third)
+                   for share, one, third in camps if share)
 
     def __getattr__(self, name):
         return getattr(self.grid, name)
@@ -360,21 +389,40 @@ class Prepared:
         """Those of SCORE_POLL (elected)."""
         return self.named(SCORE_POLL)
 
+    @cached_property
+    def pushovers(self) -> np.ndarray:
+        """The third candidate (G, G, 2) that the camp of each of `frontrunners` would help
+        (strategic.pushed), -1 where there is none."""
+        if self.config.n_candidates < 3:
+            return np.full(self.frontrunners.shape, -1)
+        totals, (a, b) = PUSHOVER.evaluate(self.voters), np.moveaxis(self.frontrunners, -1, 0)
+        return np.stack([pushed(totals, self.voters.pairwise, *camps)[0] for camps in ((a, b), (b, a))], axis=-1)
+
+    def voted(self, share: float, poll, *moves) -> Voters:
+        """The voters of every point, in a row, with `share` of them voting as the two `moves`
+        of a state (STATES) have it."""
+        pairs, parts, points = self.named(poll), [], []
+        alone = None if None not in moves else 1 - moves.index(None)  # the only camp that moves
+        # the camp that helps its pushover or whose pushover the other one buries
+        helping = next((camp for camp in (0, 1) if moves[camp] == PUSH or moves[1 - camp] == BOTH), None)
+        pushovers = np.full(pairs.shape[:-1], -1) if helping is None else self.pushovers[..., helping]
+        for pair in np.unique(pairs.reshape(-1, 2), axis=0).tolist():
+            at = (pairs == pair).all(axis=-1)
+            voters, third = self.voters.at(at), pushovers[at]  # every point of the pair at once, as MemoGrid remembers
+            for c in np.unique(third).tolist():  # -1 where there is none: the camps only bury
+                thirds = [{PUSH: (c, True), BOTH: (c, False)}.get(move) if c >= 0 else None for move in moves]
+                moved = burying(voters, share, *pair, camp=None if alone is None else pair[alone],
+                                thirds=tuple(thirds[::-1]))  # those who bury the second are the camp of the first
+                parts.append(settled(moved).at(third == c))
+                points.append(np.flatnonzero(at)[third == c])
+        return joined(parts).at((np.argsort(np.concatenate(points)),))
+
     def rows(self, share: float) -> list[Voters]:
         """The voters of every point, in a row, with every share of the grammar, as they vote
-        in each of STATES with `share` of them burying, the score comparisons moved too
+        in each of STATES with `share` of them voting tactically, the score comparisons moved too
         (settled). The same for every method, so a Batch evaluates the methods on them."""
         if share not in self._rows:
-            rows = [in_a_row(self.voters)]
-            for poll, camp in STATES[1:]:
-                pairs, parts, points = self.named(poll), [], []
-                for pair in np.unique(pairs.reshape(-1, 2), axis=0).tolist():
-                    at = (pairs == pair).all(axis=-1)
-                    parts.append(settled(burying(self.voters.at(at), share, *pair,
-                                                 camp=None if camp is None else pair[camp])))
-                    points.append(np.flatnonzero(at))
-                rows.append(joined(parts).at((np.argsort(np.concatenate(points)),)))
-            self._rows[share] = rows
+            self._rows[share] = [in_a_row(self.voters), *(self.voted(share, *state) for state in STATES[1:])]
         return self._rows[share]
 
     def winners(self, method, shares: tuple = SHARES) -> dict[str, np.ndarray]:
@@ -394,8 +442,8 @@ def settled(voters: Voters) -> Voters:
     (Voters.compared, which moves them when a method asks), and without the ballots those
     came from and the voters they were before."""
     compared = voters.scored_pairwise and {key: voters.compared(key) for key in voters.scored_pairwise}
-    return replace(voters, scored_pairwise=compared, frontrunners=None, bury=0.0, compromise=0.0, ballots=None,
-                   cells=None, sincere=None, points=None)
+    return replace(voters, scored_pairwise=compared, frontrunners=None, bury=0.0, thirds=(None, None), compromise=0.0,
+                   ballots=None, cells=None, sincere=None, points=None)
 
 
 def in_a_row(voters: Voters) -> Voters:
@@ -501,7 +549,7 @@ class Batch:
         return batch
 
     def states(self, method, memo: Memo = MEMO) -> list[np.ndarray]:
-        """The winners (5, shares, G, G) of the method in each of STATES on every configuration,
+        """The winners (11, shares, G, G) of the method in each of STATES on every configuration,
         remembering the subtrees (Memo) by the group."""
         remembered = remembering(method, memo)
         out: list = [None] * len(self.prepared)
@@ -553,7 +601,7 @@ def weighed(scenario_errors: dict[str, list[float]]) -> np.ndarray:
 
 def objective(method, scenario_errors: dict[str, list[float]]) -> dict:
     """J and its parts from errors(): the error of sincere voters, of both camps burying
-    (the mean of the two polls) and of the answered burial, each the mean over the
+    (the mean of the two polls) and of the answered tactics, each the mean over the
     configurations J keeps (trimmed: those of the TRIM lowest and highest weighed errors
     left out), so that J = both / 4 + 3/4 answered + NODE_COST size."""
     each = weighed(scenario_errors)

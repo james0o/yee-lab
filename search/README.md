@@ -30,7 +30,7 @@ A run directory holds `evals.jsonl` (every method scored on the training set),
 `validation.jsonl`, `generations.jsonl`, `hall.json` and the report.
 
 `conditional` enumerates every method of the grammar up to 8 blocks, computes once where
-each one elects whom on every configuration (sincerely and buried in each way), and scores
+each one elects whom on every configuration (by sincere and by tactical votes), and scores
 every Conditional and every final of two of them from those maps (`yeesearch.conditional`,
 `yeesearch.finals`); its directory
 holds the maps, `train.json`, `validation.json`, the test report and `summary.md`.

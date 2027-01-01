@@ -116,8 +116,8 @@ def _print(rows: list[dict], set_name: str, size: int):
     table = Table(title=f"{set_name} set, grid {size}, pixel median {PIXEL_MEDIAN}: J = mean({parts}) "
                         f"without {TRIM:.0%} of the configurations at each end + {NODE_COST} size",
                   caption="both: the mean of both_first and both_score, where both camps bury everywhere; answered: "
-                          "where burial pays and has no answer; 20, 30 and 45 %: J where that share of the voters "
-                          f"buries, not {BURYING[0]:.0%} on average; the groups: J on part of the set")
+                          "where burial or a pushover pays and has no answer; 20, 30 and 45 %: J where that share of "
+                          f"the voters buries, not {BURYING[0]:.0%} on average; the groups: J on part of the set")
     for column in ("", "J", "sincere", "both", "answered", *(f"{100 * s:.0f} %" for s in SHARES[1:]), *groups, "size"):
         table.add_column(column, justify="left" if not column else "right", no_wrap=True)
     for row in rows:

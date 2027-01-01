@@ -63,7 +63,7 @@ def test_restricted_voters_keep_only_what_is_needed(prepared):
 
 
 def test_objective_weighs_the_scenarios(prepared):
-    """J = a quarter of both camps burying and the rest of the answered burial, the mean over the
+    """J = a quarter of both camps burying and the rest of the answered tactics, the mean over the
     random share of burying voters, without the best and the worst configuration of 20, +
     NODE_COST size; burial does not change FPTP, whose first choices stay."""
     at, weights = np.array(SHARES).T
@@ -73,7 +73,7 @@ def test_objective_weighs_the_scenarios(prepared):
     each = [errors(METHODS["star"], [prepared], ((share, 1.0),))["both_score"][0] for share in at]
     assert errors(METHODS["star"], [prepared])["both_score"][0] == pytest.approx(weights @ each) and each[0] < each[1]
     result = objective(METHODS["fptp"], {"sincere": [0.1, 0.3], "both_first": [0.2, 0.4], "both_score": [0.4, 0.6],
-                                         "answered": [0.0, 0.2]})
+                                         "answered": [0.0, 0.2], "unanswered": [0.5, 0.5]})
     assert [result[key] for key in ("sincere", "both", "answered", "size")] == pytest.approx([0.2, 0.4, 0.1, 2.09])
     assert result["J"] == pytest.approx(0.4 / 4 + 0.1 * 3 / 4 + 2.09 * NODE_COST)
     trimmed = objective(METHODS["fptp"], {name: [0.1] * 18 + [0.9, 0.0] for name in SCENARIOS})
@@ -106,10 +106,11 @@ def test_a_batch_elects_what_the_burials_do():
     batch = Batch(prepared)
     assert sorted(len(group.members) for group in batch.groups) == [1, 2]
     moved = dict.fromkeys(SCENARIOS, 0)
-    for name in ("fptp", "irv", "dac", "koth", "star", "mj", "nanson", "search_6", "search_8", "gmj_second_round"):
+    for name in ("fptp", "irv", "dac", "koth", "star", "mj", "nanson", "search_6", "search_8", "gmj_second_round",
+                 "minimax_gmj_second_round"):
         for p, found in zip(prepared, batch.winners(METHODS[name], memo=Memo())):
             alone = p.winners(METHODS[name])
             for scenario in SCENARIOS:
                 np.testing.assert_array_equal(found[scenario], alone[scenario], err_msg=f"{name} {p.config.name}")
                 moved[scenario] += (found[scenario] != found["sincere"]).sum()
-    assert 0 < moved["answered"] < min(moved["both_first"], moved["both_score"])
+    assert 0 < moved["answered"] < min(moved["both_first"], moved["both_score"], moved["unanswered"])
