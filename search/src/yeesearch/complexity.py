@@ -18,6 +18,7 @@ description, in the language of the blocks of yeelab.build, in operations (defin
                                 one of the two repeats another with a change (a step repeated is
                                 a list, not a nest); AMONG words for every among= each time it
                                 occurs: the genetic programming copied subtrees in chains of them
+    a second vote               SECOND_VOTE * UNIT once for a method with SecondRound in it, however often
 
 all over UNIT, so that a method the search finds costs about what it did before 2026-12-28, when
 every block counted the same and a repeated part was paid for in full."""
@@ -33,6 +34,9 @@ WORD = 6  # operations that a block written in a method, or a change of a part r
 UNIT = 11  # operations of one unit of complexity: the median of 1000 methods found stays what it was
 NEST = 2  # words a Conditional costs more for each Conditional it is nested in
 AMONG = 1  # words every among= costs more, each time it occurs
+# Units of complexity that a second vote costs. Not measured but chosen, about what all of search_11 costs (9.6): the
+# length of the description does not see that everyone has to come to the polls twice.
+SECOND_VOTE = 10
 FREE = (Tally, Weakest, Union)
 # The candidate who does best in their worst comparison: the winner of minimax, and the Condorcet winner where that
 # comparison is won. So the two cost the same, alone and inside a method; the check that it is won is left out.
@@ -61,8 +65,8 @@ def inside(block) -> dict[str, int]:
             names = ("closest",)
         case Unbeaten():
             names = WORST if block.against is None else (*WORST, "king")
-        case SecondRound():  # as the runoff of the same finalists, Unbeaten(Margins(Pairwise()), among=...)
-            names = ("margins", *WORST)
+        case SecondRound():  # as the runoff of the same two, Unbeaten(Margins(Pairwise()), among=...), and the vote
+            return {"second vote": SECOND_VOTE * UNIT} | {name: OPERATIONS[name] for name in ("margins", *WORST)}
         case _:
             names = DEFINED.get(type(block).__name__)
             if names is None:

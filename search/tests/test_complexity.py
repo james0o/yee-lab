@@ -8,14 +8,14 @@ import numpy as np
 import pytest
 
 from yeelab.build import (Coarse, Conditional, Graded, Highest, Margins, Pairwise, Plurality, Score, ScoreComparisons,
-                          Tally, Unbeaten, Voters)
+                          SecondRound, Tally, Unbeaten, Voters)
 from yeelab.build.blocks import TRIM_TIE_BREAK
 from yeelab.build.methods import METHODS, score_ballot
 from yeelab.build.voters import ScoredPairwise
 from yeelab.score import from_distances
 
 from yeesearch import definitions as defs
-from yeesearch.complexity import AMONG, UNIT, WORD, among_count, complexity
+from yeesearch.complexity import AMONG, SECOND_VOTE, UNIT, WORD, Part, after, among_count, complexity, pieces
 
 C, N, POINTS = frozenset(range(4)), 40, 300  # candidates, voters of a point, points
 
@@ -133,3 +133,13 @@ def test_every_among_is_paid_for_each_time_it_occurs():
     assert (among_count(METHODS["fptp"]), among_count(star), among_count(once), among_count(twice)) == (0, 1, 2, 4)
     assert complexity(twice) - complexity(once) == pytest.approx(2 * AMONG * WORD / UNIT, abs=0.02)  # as many blocks
 
+
+def test_a_second_vote_is_paid_for_once():
+    """However many second rounds a method has, in all that adds up or shares complexities."""
+    two = [Highest(Tally(Plurality()), n=2), Highest(Tally(score_ballot), n=2)]
+    rounds, runoffs = (Conditional(METHODS["condorcet"], *map(of, two)) for of in (
+        SecondRound, lambda finalists: Unbeaten(Margins(Pairwise()), among=finalists)))
+    assert complexity(rounds) - complexity(runoffs) == pytest.approx(SECOND_VOTE, abs=0.02)
+    assert sum(pieces(rounds).values()) - sum(pieces(runoffs).values()) == pytest.approx(SECOND_VOTE)
+    first, second = (Part.of(SecondRound(finalists)) for finalists in two)
+    assert after(second, first) < SECOND_VOTE < after(second, Part.of(runoffs))
