@@ -653,6 +653,20 @@ Without the cost its $J$ is 0.0151 on the test set and 0.0137 on 228 new configu
 ahead (0.0006 to 0.0025). With the cost both are behind `search_11`. The same idea at the complexity 16 is
 not significantly better than `search_11` by $J$.
 
+== With a second round of voting <sec-second>
+
+`SecondRound` is the one block that does not count the same ballots again: the voters come a second time and rank
+two finalists, sincerely, as between two no one gains by voting otherwise. So it takes two at most.
+`gmj_second_round` lets the two best by `gmj` into it. The search does not use the block.
+
+Of the methods measured it has the lowest $J$ on the test set, 0.0155, or 0.0144 without the cost. Over it and the 228
+new configurations together it is, without the cost, 0.0016 ahead of `search_11` (95 % interval 0.0005 to
+0.0028), and level with `search_12` (0.0007, from 0.0014 ahead to 0.0001 behind) at a complexity of 7.0 instead of
+38.7. Almost all of the lead is where both camps bury, an error of 0.015 on the test set, against 0.041 if the
+ballots of the first round decide between the same two; with sincere voters `search_12` errs less, 0.010 against
+0.013. Not in the model: that fewer voters may come the second time, and that some may help a weak
+opponent into the second round. Nor does $J$ count the cost of voting twice.
+
 == By the share of burying voters <sec-share>
 
 @fig-share has the error of the best methods and of some known ones where 0 to 100 % of the voters bury: the
