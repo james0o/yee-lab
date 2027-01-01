@@ -30,7 +30,7 @@
 
 `search/` is a project of its own (its own `uv` lock and environment) that builds voting
 methods out of the blocks of `yeelab.build` and looks for those that stay close to the
-nearest candidate also when some of the voters bury.
+nearest candidate also when some of the voters bury or help a weak opponent.
 @ch-methods describes the methods it can build, @ch-score how one method is scored,
 @ch-sets the configurations of candidates it is scored on, @ch-fast how the scoring is made
 fast, @ch-gp and @ch-conditional the two searches, @ch-select how the methods found are
@@ -94,21 +94,33 @@ scale of the opinions is still in it.
 Each of the 64 points that sample a rectangle of the voter grid takes another quantile of
 $p$, which is within 0.00002 of 151 kinds of voters in the mean error of a method.
 
-== Burial <sec-burial>
+== Burial and pushovers <sec-burial>
 
 A burying voter ranks the one of two frontrunners they like less last and gives it 0 on a
 score ballot (the web UI's "Burying voters"). No one knows how voters would bury: against
 whom, whether also where that does not pay, and whether the other side answers. A method
 searched for against one such model may be good against that one only, so a method is scored
-in four *scenarios*, one with every voter sincere and three with a share $b$ of the voters burying:
+in five *scenarios*, one with every voter sincere and four with a share $b$ of the voters voting tactically:
 
 - _both, first choices_: a stress test. The share $b$ of the voters of both camps bury at every
   point, also where that elects a third candidate they like less. The frontrunners are the
   two with the most first choices, `Burial`'s default poll: the web UI's burial as it starts.
 - _both, mean score_: the same against the two with the highest mean scores (`SCORE_POLL`).
-- _answered_: the share $b$ of one camp bury only where that makes theirs win and where the camp of
-  the winner cannot keep its win by burying back (`Burial(..., only_if_pays=True,
-  answered=True)`, docs/math.pdf). The frontrunners are the two with the highest mean scores.
+- _answered_: the share $b$ of the camp of the frontrunner who loses bury the winner, or help a weak third
+  candidate too, a *pushover*, only where that makes theirs win and where the camp of the winner cannot
+  keep its win by an answer (`Burial(..., only_if_pays=True, answered=True, pushover=...)`). The
+  frontrunners are the two with the highest mean scores.
+- _unanswered_: the same where the camp of the winner does not answer. It is reported only, and not in $J$.
+
+A camp helps the third candidate to take the winner's place in a runoff or a second round that theirs then wins. So its
+pushover is, of those whom theirs beats head to head, the one with the highest mean score, which needs the least help
+(`strategic.pushed`): one for a camp and a point, whatever the method. Those who help it give it the top score and the
+winner 0; on a ranking it goes directly below their first choice, whom they would rather see win, and the winner last.
+The camp of the winner answers a burial by burying back, or by burying the pushover as well, and the help by burying
+both, the pushover directly above the other frontrunner, also if it is their first choice. That is far from all they
+could do. With every other candidate raised or buried or neither, by both camps, whichever pays and whichever answer
+holds, 19 methods err by 0.0003 more or less on average in this scenario, and by 0.0014 at most (`borda`), on 228
+configurations that the rule was not picked on. Until 2027-01-01 the camps could only bury.
 
 How many would bury is not known either, and it differs between elections. So $b$ is random, one
 number for an election (which of its voters bury is random already, unlike $p$, which each has of
@@ -125,9 +137,9 @@ than $b$, so elections with much burial count for more than their number. Until 
 The frontrunners do not depend on the method, so all are scored at the same points against
 the same candidates. The two highest mean scores are nearly those that a method's own count
 names: on 147 configurations of no set, the known methods come in nearly the same order by
-the answered burial with either (Spearman's $rho = 0.98$; with the two with the most first
+the answered burial, without pushovers, with either (Spearman's $rho = 0.98$; with the two with the most first
 choices, $0.66$). FPTP and the two-round system cannot be moved by the first burial, which
-changes neither the first choices nor the head-to-head of the two frontrunners.
+changes neither the first choices nor the head-to-head of the two frontrunners, nor by a pushover helped.
 
 Until 2026-12-28 the first of the three was the only one. What does best against it need not
 do so against the others: `search_5` and `search_6`, the first two of @ch-results by it, are
@@ -161,7 +173,7 @@ while $J$ is twice as large for the second.
 
 $ J = op("trimmed mean", limits: #true)_k lr((1/8 e_k^"both, first" + 1/8 e_k^"both, score" + 3/4 e_k^"answered")) + 0.00015 dot "complexity", $
 lower being better: a quarter the stress test, in which voters bury also where it harms them, and the rest the
-burial that pays (`evaluate.WEIGHTS`; half and half until 2026-12-31).
+tactic that pays (`evaluate.WEIGHTS`; half and half until 2026-12-31, and burial alone until 2027-01-01).
 Sincere voters have no weight of their own, as elections where hardly anyone buries are in the
 distribution of $b$; until 2026-12-30 a third of $J$ was theirs. A method that only resists burial
 is FPTP, whose error is large without it. The trimmed mean leaves out, for each method, the 5 % of the configurations
@@ -216,6 +228,9 @@ same, alone and as a finalist; the check that the comparison is won is left out.
 - *one for every `among=`, each time it occurs*, not once: with distinct blocks alone a part
   copied into another `among=` was nearly free, and the genetic programming grew chains of
   `among=` that repeat the same finalists.
+
+*A second vote* (`SecondRound`, @sec-second) costs 10 more, once a method: the length of the description does not
+see that everyone has to come to the polls twice. The number is a choice, about what all of `search_11` costs.
 
 *Examples.* STAR, `Unbeaten(ScoreComparisons(Score(6)), among=Highest(Tally(Score(6)), n=2))`,
 writes `Unbeaten`, `ScoreComparisons`, `Score(6)` (read twice, written once) and `Highest`, and
@@ -311,18 +326,18 @@ points that is hundreds of small numpy calls for every configuration, where the 
 more than the arithmetic. What the search does about it:
 
 - What a method elects in the scenarios of @sec-burial follows from what it elects where the
-  voters vote in one of five ways, the *states* (`evaluate.STATES`), at each of the two $b$: sincerely; both camps
-  burying, against the frontrunners of either poll; only the one, and only the other camp
-  burying, against the two with the highest mean scores. In the answered burial, where a
-  frontrunner wins sincerely, the other one wins instead if it does with its camp burying
-  alone, unless the first one still wins with both camps burying (`evaluate.elected`). The
+  voters vote in one of eleven ways, the *states* (`evaluate.STATES`), at each of the two $b$: sincerely; both camps
+  burying, against the frontrunners of either poll; and, against the two with the highest mean scores, either
+  camp burying alone, burying where the other one buries its pushover too, helping its pushover alone, and helping
+  it where the other one buries both. Where a frontrunner wins sincerely, the other one wins instead if it does with
+  its camp alone, unless the first one still wins with one of the answers (`evaluate.elected`). The
   tests check the winners against `Burial` run on the voters.
 - The shares of the voters every method of the grammar can read are computed once for every
   configuration and kept (`Prepared`), and so are those of the voters in each state
   (`Prepared.rows`): they do not depend on the method. The tables of all score ballots of a
   configuration are kept while it is prepared, so each is built once, and forgotten then.
 - The configurations with the same number of candidates are one row of points (`Batch`),
-  their voters in all five states at both $b$ one after another. A method decides each point on its own,
+  their voters in all eleven states at both $b$ one after another. A method decides each point on its own,
   so it is evaluated once on each row, 4 calls for the 20 training configurations instead of
   about 420, and elects at every point what it elects on the configuration alone. The
   rankings of a row are those of all its configurations, each configuration's voters having
@@ -335,7 +350,8 @@ more than the arithmetic. What the search does about it:
   time, a `Batch` of its own.
 
 With the one burial of before 2026-12-28, 300 consecutive methods of a genetic programming
-run took about 50--70 ms each instead of 150 ms; the five states take about a fifth more.
+run took about 50--70 ms each instead of 150 ms; the five states of before 2027-01-01 took about a fifth more, and the
+eleven take two and a half times as long as those, eliminations on the rankings up to five times.
 What is left is mostly arithmetic (majority judgment, the pairwise blocks).
 
 - The compiled kernels run in the worker's own thread, not handed to a thread pool chunk by
@@ -367,14 +383,14 @@ conditions and three methods, without running a block for any of them.
 
 The library is every method of the grammar of at most 8 blocks (enumerated, not drawn), the
 methods of `yeelab.build.methods` the grammar can build and the best of the GP runs. For each
-one and each configuration its *map* is kept: the winner at every point in each of the five
+one and each configuration its *map* is kept: the winner at every point in each of the eleven
 states of the voters at both $b$ (@ch-fast; `maps/`, shared by every run). Methods with the same maps
-everywhere are one: of 11337 methods 1092 differ on `wide`.
+everywhere are one: of 11337 methods 1092 differ on `wide` in the five states of before 2027-01-01.
 
 == Why the maps are enough
 
 The states are pointwise: a poll names the frontrunners at a point among the sincere voters,
-whatever the method, and the method then runs on the voters of the point as they bury. So a
+and the pushovers, whatever the method, and the method then runs on the voters of the point as they vote. So a
 Conditional elects in a state $s$ where its condition is true in it what its first branch
 elects in it, else what its second does,
 $ "Conditional"(c, A, B)_s = "where"(c_s, A_s, B_s), $
@@ -395,12 +411,12 @@ elects someone, `Top` or `Lead` of a tally against every threshold, $X == Y$ of 
 methods of the library (about 490 000 that differ), and `&` of two of the best of those, each
 maybe negated: with $A$ and $B$ swapped, every `&` and `|`.
 
-That is exact but for the answered burial. Whether it pays depends on whom the whole
+That is exact but for the answered tactics. Whether one pays depends on whom the whole
 Conditional elects with it and without it, which is not a part of $A$ alone and a part of
-$B$ alone. The products count what burial makes worse for a branch, where it pays, if the
-condition takes that branch at the votes of the camp that buries alone, and everything else
-of it if the condition does so at the sincere votes (`Search.losses`): exact wherever burial
-does not change the condition.
+$B$ alone. The products count what a tactic makes worse for a branch, where it pays, if the
+condition takes that branch at the votes of the camp that buries, or helps its pushover, alone, and everything else
+of it if the condition does so at the sincere votes (`Search.losses`): exact wherever the tactics
+do not change the condition.
 
 Two levels separate as well:
 $ J("Conditional"(c_1, A_1, "Conditional"(c_2, A_2, B))) = & c_1 dot l_(A_1) + (not c_1 and c_2) dot l_(A_2) \
@@ -422,16 +438,15 @@ such finals already, and the plain one allows none.
 
 == Exact scores
 
-The matrix products sum over the points, which the error beyond the region around the candidates, the trimmed mean,
-the complexity and the answered burial do not. Which points beyond the region count depends on the error of the whole method; the
-products take that of the median of the best tenth of the library for it (`Search.linear`, a step of Newton's method). They leave out the 5 % easiest and hardest configurations for
-all methods alike (by the median error of the library, as a method's best and worst
-configurations are mostly those), pay for a block that several parts have once but not less
-for a part that repeats another with a change, and share the answered burial out between the
-branches. The best of them, by the products, are then scored exactly,
-ten times as many as are kept. They are ranked six ways: by $J$, without the cost of the
-complexity ("raw", to see whether a Conditional helps at all), the methods of the library
-alone, two levels by $J$ and raw, and the finals.
+The matrix products sum over the points, which the error beyond the region around the candidates, the trimmed mean, the
+complexity and the answered tactics do not. Which points beyond the region count depends on the error of the whole
+method; the products take that of the median of the best tenth of the library for it (`Search.linear`, a step of
+Newton's method). They leave out the 5 % easiest and hardest configurations for all methods alike (by the median error
+of the library, as a method's best and worst configurations are mostly those), pay for a block that several parts have
+once but not less for a part that repeats another with a change, and share the answered tactics out between the
+branches. The best of them, by the products, are then scored exactly, ten times as many as are kept. They are ranked six
+ways: by $J$, without the cost of the complexity ("raw", to see whether a Conditional helps at all), the methods of the
+library alone, two levels by $J$ and raw, and the finals.
 
 = The plain vocabulary <ch-plain>
 
@@ -556,8 +571,9 @@ that of the methods it would add.
 
 = The methods found <ch-results>
 
-The searches of this chapter were run, and the numbers in its text are, by the $J$ until 2026-12-31 (@sec-error); the tables and
-the figure have the present one. The one search by it is that of @sec-free.
+No search has been run by the present $J$, which has pushovers (@sec-burial) and the cost of a second vote
+(@sec-complexity) since 2027-01-01. The first table and @sec-second are by it; @sec-free, @fig-share and @tab-share by
+the one before, where the camps only bury; and the other numbers in the text by that until 2026-12-31 (@sec-error).
 
 The first searches had $b = 0.3$ in every election and a third of $J$ for sincere voters (@sec-burial), as
 the numbers in the text down to @sec-share do; the table has the random share. The full one was run with powers of the widths 0.3 and 0.4 (@sec-width), and both times
@@ -655,25 +671,35 @@ not significantly better than `search_11` by $J$.
 
 == With a second round of voting <sec-second>
 
-`SecondRound` is the one block that does not count the same ballots again: the voters come a second time and rank
-two finalists, sincerely, as between two no one gains by voting otherwise. So it takes two at most.
-`gmj_second_round` lets the two best by `gmj` into it. The search does not use the block.
+`SecondRound` is the one block that does not count the same ballots again: the voters come a second time and rank two
+finalists, sincerely, as between two no one gains by voting otherwise. So it takes two at most. `gmj_second_round` lets
+the two best by `gmj` into it, `minimax_gmj_second_round` the winner of `minimax_score` and the best by `gmj` of all the
+others (`Others`), picked out of 11 rules on 125 configurations and the test set. The search uses neither block.
 
-Of the methods measured it has the lowest $J$ on the test set, 0.0155, or 0.0144 without the cost. Over it and the 228
-new configurations together it is, without the cost, 0.0016 ahead of `search_11` (95 % interval 0.0005 to
-0.0028), and level with `search_12` (0.0007, from 0.0014 ahead to 0.0001 behind) at a complexity of 7.0 instead of
-38.7. Almost all of the lead is where both camps bury, an error of 0.015 on the test set, against 0.041 if the
-ballots of the first round decide between the same two; with sincere voters `search_12` errs less, 0.010 against
-0.013. Not in the model: that fewer voters may come the second time, and that some may help a weak
-opponent into the second round. Nor does $J$ count the cost of voting twice.
+On the test set they have the lowest $J$, 0.0165 and 0.0162, with the 10 of their complexity for the second vote. The
+fair comparison is that on 228 new configurations. There the second is, without the cost, 0.0009 ahead of the first (95
+% interval 0.0005 to 0.0016), 0.0015 ahead of `search_11` (0.0001 to 0.0032) and 0.0008 ahead of `search_12` (from
+0.0017 ahead to level). With the cost it is level with `search_11`, 0.0152 against 0.0151 (from 0.0016 ahead to 0.0014
+behind), and the first has 0.0157. The one pushover charges `search_11` 0.0004 too much where it is answered and the
+other two up to 0.0002 too little: with all the moves of @sec-burial the lead on it without the cost is 0.0010, not
+certain (from 0.0026 ahead to 0.0003 behind), and with the cost `search_11` leads by 0.0006. So a second vote gains at
+most about what it is taken to cost.
+
+Most of the gain is where both camps bury, an error of 0.014 on the test set against 0.021 of `search_11`; an answered
+tactic leaves the two at 0.013 and 0.014, `search_10` at 0.011. What they do not withstand is a pushover that no one
+answers: 0.035 for `gmj_second_round`, 0.026 for the other, whose first finalist is harder to keep out, against 0.017 of
+`minimax_score` alone. The answer needs the voters whose first choice is the pushover too: if they do not bury it, the
+answered error of the two rises by 0.002, and that of `search_11` and `minimax_score` by less than 0.0005 (125
+configurations). Not in the model is that fewer voters may come the second time.
 
 == By the share of burying voters <sec-share>
 
-@fig-share has the error of the best methods and of some known ones where 0 to 100 % of the voters bury: the
-same share in every election, or a random one of that mean. @tab-share has all at 40 % in every election.
-By $J$, up to 30 % in every election `search_10` and `search_9` lead, from 40 % `search_11`; with a random share it leads from a mean of
-30 %. Without the cost, as drawn, `search_12` leads at 30 and 40 % in every election and at a random share of a mean
-from 10 to 40 %, `search_11` above. Only where everyone buries is the two-round system ahead of it.
+@fig-share has the error of the best methods and of some known ones where 0 to 100 % of the voters bury, without
+pushovers (the $J$ until 2027-01-01): the same share in every election, or a random one of that mean. @tab-share has all
+at 40 % in every election. By $J$, up to 30 % in every election `search_10` and `search_9` lead, from 40 % `search_11`;
+with a random share it leads from a mean of 30 %. Without the cost, as drawn, `search_12` leads at 30 and 40 % in every
+election and at a random share of a mean from 10 to 40 %, `search_11` above. Only where everyone buries is the two-round
+system ahead of it.
 
 `search_11` is the best of a full search with 40 % burying in every election, one of its finals
 (@sec-finals): a runoff on the scores between the winner of the graduated majority judgment and that of
@@ -726,7 +752,8 @@ and loses the most by burial after `borda`.
   }
 }, caption: [The error of the methods by the share of burying voters, on the test set: $sqrt(e)$, as in the web
   UI, without the cost of the complexity. Above both scenarios of $J$, below each alone (_both_ is the
-  mean of the two polls). The random share has the spread of @sec-burial at the mean 30 %.], kind: image) <fig-share>
+  mean of the two polls). The random share has the spread of @sec-burial at the mean 30 %. By the $J$ until 2027-01-01,
+  without pushovers.], kind: image) <fig-share>
 
 #let at-40 = burial.shares.position(share => share == 0.4)
 #figure(table(columns: (auto,) + (1fr,) * 5, align: (left,) + (right,) * 5,
@@ -735,4 +762,5 @@ and loses the most by burial after `borda`.
     (raw(name), ..("J", "sincere", "both", "answered").map(key => [#num(s.at(key).at(at-40))]),
      [#num(s.size.at(at-40), digits: 1)])
   }),
-  caption: [The methods where 40 % of the voters bury, on the test set.]) <tab-share>
+  caption: [The methods where 40 % of the voters bury, on the test set, by the $J$ until 2027-01-01, without
+    pushovers.]) <tab-share>
