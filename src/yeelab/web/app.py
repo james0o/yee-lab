@@ -400,8 +400,9 @@ METHOD_INFO = {
                       "ballots. Every pair of candidates is compared by how many more voters gave the one "
                       "a higher score than the other; voters who gave both the same score abstain by "
                       "default. The candidate whose worst defeat is the smallest wins, so one who beats "
-                      "every other candidate always does. At the tie weight 1 it is Minimax. The score "
-                      "categories and power use the same sliders as Score."},
+                      "every other candidate always does. A defeat counts by its margin: Minmax(margins), "
+                      "not winning votes or pairwise opposition (MMPO). At the tie weight 1 it is Minimax. "
+                      "The score categories and power use the same sliders as Score."},
     "d21": {"label": "D21", "description": "D21 (Janeček): a voter gives at most 2 plus votes, to the "
             "closest candidates, and at most 1 minus vote, to the farthest, but a minus vote only "
             "after 2 plus votes. The voter starts from the Score ballot of 3 categories: a plus vote "

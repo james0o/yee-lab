@@ -82,7 +82,8 @@ resistant = Conditional(Dominance(M) > RESISTANT, condorcet, irv)
 # STAR: the two highest mean scores, head to head on the scores of each ballot (equal
 # scores abstain by default); a tie is a draw
 star = Unbeaten(ScoreComparisons(score_ballot), among=Highest(Tally(score_ballot), n=2))
-# minimax on the same comparisons: the smallest worst defeat on the scores of each ballot
+# minimax on the same comparisons: the smallest worst defeat on the scores of each ballot, by its
+# margin, the votes for less those against: Minmax(margins), not winning votes or MMPO
 minimax_score = Highest(Weakest(ScoreComparisons(score_ballot)))
 
 top3 = Highest(Tally(Plurality()), n=3)
