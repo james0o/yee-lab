@@ -385,7 +385,7 @@ The library is every method of the grammar of at most 8 blocks (enumerated, not 
 methods of `yeelab.build.methods` the grammar can build and the best of the GP runs. For each
 one and each configuration its *map* is kept: the winner at every point in each of the eleven
 states of the voters at both $b$ (@ch-fast; `maps/`, shared by every run). Methods with the same maps
-everywhere are one: of 11337 methods 1092 differ on `wide` in the five states of before 2027-01-01.
+everywhere are one: of 11340 methods 1234 differ on `wide` (in the five states of before 2027-01-01, 1092 of 11337).
 
 == Why the maps are enough
 
@@ -571,9 +571,10 @@ that of the methods it would add.
 
 = The methods found <ch-results>
 
-No search has been run by the present $J$, which has pushovers (@sec-burial) and the cost of a second vote
-(@sec-complexity) since 2027-01-01. The first table and @sec-second are by it; @sec-free, @fig-share and @tab-share by
-the one before, where the camps only bury; and the other numbers in the text by that until 2026-12-31 (@sec-error).
+A full search by the present $J$, which has pushovers (@sec-burial) and the cost of a second vote (@sec-complexity)
+since 2027-01-01, found nothing better (@sec-present). The first table, @sec-second and @sec-present are by it;
+@sec-free, @fig-share and @tab-share by the one before, where the camps only bury; and the other numbers in the text
+by that until 2026-12-31 (@sec-error).
 
 The first searches had $b = 0.3$ in every election and a third of $J$ for sincere voters (@sec-burial), as
 the numbers in the text down to @sec-share do; the table has the random share. The full one was run with powers of the widths 0.3 and 0.4 (@sec-width), and both times
@@ -674,16 +675,17 @@ not significantly better than `search_11` by $J$.
 `SecondRound` is the one block that does not count the same ballots again: the voters come a second time and rank two
 finalists, sincerely, as between two no one gains by voting otherwise. So it takes two at most. `gmj_second_round` lets
 the two best by `gmj` into it, `minimax_gmj_second_round` the winner of `minimax_score` and the best by `gmj` of all the
-others (`Others`), picked out of 11 rules on 125 configurations and the test set. The search uses neither block.
+others (`Others`), picked out of 11 rules on 125 configurations and the test set. The search uses neither block;
+@sec-present has the second rounds of its methods.
 
-On the test set they have the lowest $J$, 0.0165 and 0.0162, with the 10 of their complexity for the second vote. The
-fair comparison is that on 228 new configurations. There the second is, without the cost, 0.0009 ahead of the first (95
-% interval 0.0005 to 0.0016), 0.0015 ahead of `search_11` (0.0001 to 0.0032) and 0.0008 ahead of `search_12` (from
-0.0017 ahead to level). With the cost it is level with `search_11`, 0.0152 against 0.0151 (from 0.0016 ahead to 0.0014
-behind), and the first has 0.0157. The one pushover charges `search_11` 0.0004 too much where it is answered and the
-other two up to 0.0002 too little: with all the moves of @sec-burial the lead on it without the cost is 0.0010, not
-certain (from 0.0026 ahead to 0.0003 behind), and with the cost `search_11` leads by 0.0006. So a second vote gains at
-most about what it is taken to cost.
+On the test set they have the lowest $J$ of the table, 0.0165 and 0.0162, with the 10 of their complexity for the
+second vote. The fair comparison is that on 228 new configurations. There the second is, without the cost, 0.0009
+ahead of the first (95 % interval 0.0005 to 0.0016), 0.0015 ahead of `search_11` (0.0001 to 0.0032) and 0.0008
+ahead of `search_12` (from 0.0017 ahead to level). With the cost it is level with `search_11`, 0.0152 against 0.0151
+(from 0.0016 ahead to 0.0014 behind), and the first has 0.0157. The one pushover charges `search_11` 0.0004 too much
+where it is answered and the other two up to 0.0002 too little: with all the moves of @sec-burial the lead on it
+without the cost is 0.0010, not certain (from 0.0026 ahead to 0.0003 behind), and with the cost `search_11` leads by
+0.0006. So a second vote gains at most about what it is taken to cost.
 
 Most of the gain is where both camps bury, an error of 0.014 on the test set against 0.021 of `search_11`; an answered
 tactic leaves the two at 0.013 and 0.014, `search_10` at 0.011. What they do not withstand is a pushover that no one
@@ -691,6 +693,20 @@ answers: 0.035 for `gmj_second_round`, 0.026 for the other, whose first finalist
 `minimax_score` alone. The answer needs the voters whose first choice is the pushover too: if they do not bury it, the
 answered error of the two rises by 0.002, and that of `search_11` and `minimax_score` by less than 0.0005 (125
 configurations). Not in the model is that fewer voters may come the second time.
+
+== The full search by the present $J$ <sec-present>
+
+The full search of 2027-01-01, $4.2 dot 10^12$ Conditionals, the finals of all 760,761 pairs of methods in 5
+comparisons and 3.9 million nested pairs of conditions, found at best $J = 0.0169$ on the test set: `search_10`
+(0.0170) with `gmj` for `mj`. `search_11` has 0.0172. From the same maps the winners of every two methods, and that
+of each with the best of the others by a count, were let into a `SecondRound`: `gmj` and Borda among its three best
+come to 0.0157.
+
+On the 228 new configurations of @sec-second, here on a grid of 24, which picked none of these finds,
+`minimax_gmj_second_round` has 0.0148, `search_11` 0.0150, the second round of `gmj` and Borda 0.0153, the best find
+without one 0.0156, `search_10` 0.0157, `minimax_score` 0.0159 and `search_12` 0.0188. All but the last are level
+with `search_11` (the 95 % intervals hold 0), so no method was added. Whether it or `minimax_gmj_second_round` leads
+depends on the cost of 10 for the second vote: without the cost they have 0.0136 and 0.0119.
 
 == By the share of burying voters <sec-share>
 
