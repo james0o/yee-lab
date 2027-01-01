@@ -961,10 +961,22 @@ def run(out: Path, runs: Path = Path("runs"), max_size: int = 8, same_size: floa
     maps (out/maps), which every pixel median shares; `vocabulary`: "plain", "anchored" or "coarse",
     the library is that vocabulary (grammar.restrict_to_plain, restrict_to_coarse or restrict_to_anchored, by
     the caller), the coarse one with the conditions has_winner (holds)."""
-    log = console.print
-    started = time.perf_counter()
     out.mkdir(parents=True, exist_ok=True)
     maps = out / "maps" if maps is None else maps
+    train = _train(out, runs, max_size, same_size, combine, deeper, deeper_conditions, top_train, workers, estimate,
+                   pixel_median, maps, vocabulary)
+    if train is not None:
+        validated = validate(out, train, workers, console.print, maps, pixel_median)
+        report(out, validated, top_test, workers, console.print, maps, pixel_median)
+
+
+def _train(out: Path, runs: Path, max_size: int, same_size: float | None, combine: int, deeper: int,
+           deeper_conditions: int, top_train: int, workers: int, estimate: bool, pixel_median: str, maps: Path,
+           vocabulary: str | None) -> dict[str, list[dict]] | None:
+    """The training of run(): the best of each ranking, None with `estimate`. On its own, so that its maps,
+    gigabytes, are out of memory before the workers of the validation and the test need it."""
+    log = console.print
+    started = time.perf_counter()
     store = MapStore.of(maps, TRAIN_SET, TRAIN_SIZE)
     sources = library(runs, max_size, vocabulary)
     probes = coarse_probes(sources) if vocabulary == "coarse" else []
@@ -994,7 +1006,7 @@ def run(out: Path, runs: Path = Path("runs"), max_size: int = 8, same_size: floa
     log(f"estimated: {sum(estimates.values()) / 60:.0f} min for "
         f"{(len(first) + len(same) + combine * (combine - 1) * 2) * pairs:,.0f} Conditionals before the level deeper")
     if estimate:
-        return
+        return None
     finals = Finals(space).best(top_train, log) if grammar.comparisons() else []
     store.compute(finals, workers, log=log)
     tick = time.perf_counter()
@@ -1061,8 +1073,7 @@ def run(out: Path, runs: Path = Path("runs"), max_size: int = 8, same_size: floa
                                                indent=1))
     log(f"search done in {(time.perf_counter() - started) / 60:.1f} min; best on {TRAIN_SET}: "
         + ", ".join(f"{name} {train[name][0]['rank']:.5f}" for name in RANKINGS if train[name]))
-    validated = validate(out, train, workers, log, maps, pixel_median)
-    report(out, validated, top_test, workers, log, maps, pixel_median)
+    return train
 
 
 def _stage(conditions: Conditions, best: np.ndarray, pairs: int, seconds: float) -> dict:
