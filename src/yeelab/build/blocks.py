@@ -30,7 +30,8 @@ Every block has one type of output:
                      Unbeaten(diffs, against=winner, order=totals),
                      Smith(diffs, majority=...),
                      SecondRound(two finalists),
-                     Conditional(condition, when_true, when_false), Undecided(), first | second
+                     Conditional(condition, when_true, when_false), Undecided(), first | second,
+                     Others(winner)
     Measure          Top(totals), Lead(totals),         a number from 0 to 1 at every point
                      Dominance(diffs)
     Condition        winner == winner, winner != winner,  true or false at every point,
@@ -110,7 +111,10 @@ the smallest set of candidates who each beat every candidate outside it; Smith//
     Eliminate(Tally(Plurality()), how="min", among=Smith(Margins(Pairwise())))
 
 With majority=0.55 a candidate beats another only with 55% of the voters, and the set
-grows to the candidates who are not beaten so.
+grows to the candidates who are not beaten so. Others(winner) chooses all candidates but
+those `winner` does: the best by a second count beside the winner of a first one is
+
+    first | Highest(totals, among=Others(first))
 
 SecondRound(finalists) is a second round of voting, not a count of the first one's ballots:
 the voters come again and rank the two finalists, sincerely whatever they did in the first
@@ -2181,3 +2185,31 @@ class Union(Winner):
     def __repr__(self):
         second = f"({self.second!r})" if isinstance(self.second, Union) else repr(self.second)
         return f"{self.first!r} | {second}"
+
+
+@dataclass(frozen=True, eq=False)
+class Others(Winner):
+    """All candidates but those `but` chooses, for another method to choose among, e.g. the best
+    by the median score beside the winner of minimax:
+
+        minimax | Highest(Tally(ballot, statistic="median"), among=Others(minimax))
+
+    Where `but` chooses no one, in a cycle or a draw, that is all candidates. The margin is that
+    of `but`: the others change where its candidates do."""
+
+    but: Winner
+    seats = None  # the number differs with the candidates; not a field
+
+    def __post_init__(self):
+        _expect(self, self.but, Winner, "a Winner")
+
+    @property
+    def needs(self) -> frozenset[Share]:
+        return self.but.needs
+
+    def select(self, voters: Voters) -> Result:
+        chosen, margin = self.but.select(voters)
+        return ~chosen, margin
+
+    def __repr__(self):
+        return f"Others({self.but!r})"

@@ -180,6 +180,10 @@ def conditional(q, a, b):
 def union(a, b):
     return {a, b}
 
+
+def others(a, C):
+    return C - {a}
+
 # ---------------------------------------------------------------- their size
 
 
@@ -198,4 +202,4 @@ def operations(definition) -> int:
 OPERATIONS = {definition.__name__: operations(definition) for definition in (
     plurality, antiplurality, borda, score, coarse, closest, tally, trimmed, median, graduated, margins,
     score_comparisons, strongest_paths, weakest, top, lead, threshold, same, both, some_trim_elects, highest,
-    highest_few, drawn, eliminate_lowest, eliminate_mean, king, smith, coalitions, bucklin, conditional, union)}
+    highest_few, drawn, eliminate_lowest, eliminate_mean, king, smith, coalitions, bucklin, conditional, union, others)}

@@ -428,6 +428,11 @@ METHOD_INFO = {
                          "strategically, so all vote sincerely there, also those who bury, compromise or "
                          "bullet vote in the first round. The score categories and power use the same "
                          "sliders as Score."},
+    "minimax_gmj_second_round": {"label": "Minimax + GMJ + second round", "description": "As GMJ + second "
+                                 "round, but the two in the second round are the winner of Score minimax and, "
+                                 "of all the others, the best by Graduated majority judgment. The score "
+                                 "categories, the power and the tie weight use the same sliders as Score "
+                                 "minimax."},
     "trimmed": {"label": "Trimmed mean", "description": "Trimmed mean: a voter scores every "
                 "candidate on the Score ballot. Of the voters of a candidate, in the order of the "
                 "score they give it, the trim slider's percent are taken off each end, and the "

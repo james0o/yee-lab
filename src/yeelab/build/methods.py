@@ -14,6 +14,7 @@ from yeelab.build.blocks import (
     Eliminate,
     Highest,
     Margins,
+    Others,
     Pairwise,
     Plurality,
     Score,
@@ -118,6 +119,12 @@ search_4 = Highest(Tally(score_ballot), among=dac | Unbeaten(ScoreComparisons(sc
 FOUND = ("search_1", "search_2", "search_3", "search_4", "search_5", "search_6",  # those from 5 on are below d20
          "search_7", "search_7_1", "search_7_2", "search_7_3", "search_8", "search_9", "search_10",
          "search_11", "search_12")
+
+# a second round of voting, as gmj_second_round, between the winner of score minimax and the best by
+# the graduated majority judgment of all the others: of 11 rules for the two finalists the one that
+# errs the least where voters bury (search/, 2027-01-01)
+minimax_gmj_second_round = SecondRound(
+    minimax_score | Highest(Tally(score_ballot, statistic="graduated"), among=Others(minimax_score)))
 
 star_two_round = Unbeaten(ScoreComparisons(score_ballot), among= score | two_round)
 finalists = Conditional(
@@ -338,8 +345,8 @@ GROUPS: dict[str, tuple[str, ...]] = {
     "Borda": ("borda", "baldwin", "nanson"),
     "Condorcet": ("condorcet", "schulze", "minimax", "black", "koth", "resistant"),
     "Score": ("score", "star", "minimax_score", "system321", "d21", "d20"),
-    "Median and trimmed scores": ("mj", "gmj", "gmj_second_round", "quantile_40", "quantile_60", "trimmed", "trimmed_low",
-                                  "coarse_3", "coarse_2"),
+    "Median and trimmed scores": ("mj", "gmj", "gmj_second_round", "minimax_gmj_second_round", "quantile_40",
+                                  "quantile_60", "trimmed", "trimmed_low", "coarse_3", "coarse_2"),
     "Sketches (built by hand)": SKETCHES,
     "Found by search": FOUND,
 }

@@ -2,7 +2,7 @@
 
     from yeelab.build import (AntiPlurality, BordaCount, Bullet, Burial, Compromise, D21, DescendingCoalitions,
                               Conditional, Eliminate,
-                              Highest, Lead, Margins, Mix, Pairwise, Plurality, Score, Coarse, CoarseTrim,
+                              Highest, Lead, Margins, Mix, Others, Pairwise, Plurality, Score, Coarse, CoarseTrim,
                               ScoreAvg, ScoreCluster, ScoreComparisons, ScoreDH, ScoreHybrid,
                               SecondRound, Smith, StrongestPaths, Tally, Top, Unbeaten, Weakest)
 
@@ -24,6 +24,8 @@
     two_round = Unbeaten(M, among=Highest(Tally(Plurality()), n=2))
     # the two in a second round of voting, where the voters come again and vote sincerely
     SecondRound(Highest(Tally(Plurality()), n=2))
+    # the winner of minimax and the one of all the others with the most first choices
+    SecondRound(minimax | Highest(Tally(Plurality()), among=Others(minimax)))
     # FPTP where someone has 55% of the first choices, else the two-round system; Borda
     # where its winner leads by 2% of the C - 1 points, else Schulze (totals from 0 to 1)
     Conditional(Top(Tally(Plurality())) > 0.55, fptp, two_round)
@@ -107,6 +109,7 @@ from yeelab.build.blocks import (
     Margins,
     Measure,
     Mix,
+    Others,
     PairDiffs,
     PairShares,
     Pairwise,
@@ -138,8 +141,8 @@ __all__ = [
     "AntiPlurality", "Ballot", "Ballots", "BordaCount", "Bucklin", "Bullet", "Burial", "CandidateTotals", "Coarse", "CoarseTrim",
     "Compromise",
     "D21", "DescendingCoalitions", "Dominance", "Drawn",
-    "Conditional", "Eliminate", "Highest", "Lead", "Margins", "Measure", "Mix", "PairDiffs", "PairShares",
-    "Pairwise", "Plurality", "Score", "ScoreComparisons", "ScoreAvg", "ScoreCluster", "ScoreDH",
+    "Conditional", "Eliminate", "Highest", "Lead", "Margins", "Measure", "Mix", "Others", "PairDiffs",
+    "PairShares", "Pairwise", "Plurality", "Score", "ScoreComparisons", "ScoreAvg", "ScoreCluster", "ScoreDH",
     "ScoreHybrid", "SecondRound", "Sincere", "Smith", "StrongestPaths", "Tally", "Top", "Unbeaten", "Undecided",
     "Union", "Weakest", "Winner", "METHODS", "own_poll",
     "FIRST", "PAIRWISE", "PROFILE", "Graded", "Scored", "ScoredPairwise", "Share", "Striped", "Voters",

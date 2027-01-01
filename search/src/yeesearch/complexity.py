@@ -48,7 +48,7 @@ DEFINED = {  # the definitions of the blocks by their type, but of those that de
     "Dominance": WORST, "Threshold": ("threshold",), "WinnerComparison": ("same",),
     "CombinedCondition": ("both",), "TrimmedWinnerCondition": ("some_trim_elects", "trimmed"), "Drawn": ("drawn",),
     "Smith": ("smith",), "DescendingCoalitions": ("coalitions",), "Bucklin": ("bucklin",),
-    "Conditional": ("conditional",), "Union": ("union",), "Undecided": ()}
+    "Conditional": ("conditional",), "Union": ("union",), "Others": ("others",), "Undecided": ()}
 UNDEFINED = max(OPERATIONS.values())  # of a block without a definition: a D21 with minus votes, not in the grammar
 
 

@@ -40,6 +40,7 @@ from yeelab.build import (
     Lead,
     Margins,
     Mix,
+    Others,
     Pairwise,
     Plurality,
     Score,
@@ -122,8 +123,8 @@ def test_a_method_chooses_one_candidate():
     A Conditional of two such blocks chooses as many, a Union a number that varies."""
     two, irv, smith = Highest(Tally(Plurality()), n=2), METHODS["irv"], Smith(MARGINS)
     assert [block.seats for block in (two, irv, two | irv, Conditional(two, two, two),
-                                      Conditional(irv, two, irv), smith)] \
-        == [2, 1, None, 2, None, None]
+                                      Conditional(irv, two, irv), smith, Others(irv))] \
+        == [2, 1, None, 2, None, None, None]
     assert all(method.seats == 1 for method in TESTED_METHODS.values())
     for block, chooses in ((two, "2 candidates"), (two | irv, "a number of candidates"),
                            (Eliminate(Tally(Plurality()), how="min", until=3), "3 candidates"),
@@ -133,8 +134,9 @@ def test_a_method_chooses_one_candidate():
 
 
 def test_union_and_conditional_choose_sets(profile):
-    """first | second is either one's candidates; Conditional chooses its true or false
-    branch according to whether the condition elects anyone."""
+    """first | second is either one's candidates, Others(one) all but its own, everyone where it
+    chooses no one; Conditional chooses its true or false branch according to whether the
+    condition elects anyone."""
     voters = voters_of(*profile)
     fptp, irv, condorcet, two = METHODS["fptp"], METHODS["irv"], METHODS["condorcet"], Highest(Tally(BordaCount()), n=2)
     chosen, margin = (fptp | irv).select(voters)
@@ -142,6 +144,15 @@ def test_union_and_conditional_choose_sets(profile):
     np.testing.assert_array_equal(chosen, a | b)
     np.testing.assert_array_equal(margin, np.minimum(margin_a, margin_b))
     assert (chosen.sum(axis=-1) == 2).any() and (chosen.sum(axis=-1) == 1).any()  # not vacuous
+
+    worst, two_best = Weakest(MARGINS), Highest(Weakest(MARGINS), n=2)
+    chosen, margin = (Highest(worst) | Highest(worst, among=Others(Highest(worst)))).select(voters)
+    (best, margin_b), (expected, margin_two) = Highest(worst).select(voters), two_best.select(voters)
+    np.testing.assert_array_equal(chosen, expected)
+    np.testing.assert_array_equal(margin, np.minimum(margin_b, margin_two))
+    others, margin_o = Others(condorcet).select(voters)
+    np.testing.assert_array_equal(margin_o, condorcet.evaluate(voters)[1])
+    np.testing.assert_array_equal(others, ~condorcet.select(voters)[0])
 
     chosen, margin = Conditional(condorcet, condorcet, two).select(voters)
     winner, margin_c = condorcet.evaluate(voters)
@@ -560,7 +571,7 @@ def test_methods_are_the_expressions_they_print_as():
     assert repr(fptp | (irv | borda)) == f"{fptp!r} | ({irv!r} | {borda!r})"
     blocks = [*expected.values(), *BALLOTS, *PAIR_BLOCKS, fptp | irv | borda, fptp | (irv | borda),
               Unbeaten(StrongestPaths(margins), against=METHODS["black"], order=Weakest(margins)),
-              Unbeaten(margins, among=fptp | borda),
+              Unbeaten(margins, among=fptp | borda), fptp | Highest(Weakest(margins), among=Others(fptp | irv)),
               Undecided(),
               Conditional(Highest(Tally(BY_MEAN), n=3), fptp, irv),
               Eliminate(Tally(BordaCount()), how="min", until=2), Highest(Tally(Plurality()), n=2),
@@ -613,7 +624,8 @@ def test_needs():
     assert Eliminate(Tally(Plurality()), how="min", until=2).needs == {PROFILE}
     assert Eliminate(Tally(Plurality()), how="mean").needs == {PROFILE}
     assert Eliminate(Weakest(margins), how="all").needs == {PAIRWISE}
-    assert (METHODS["fptp"] | METHODS["irv"]).needs == {FIRST, PROFILE}
+    both = METHODS["fptp"] | METHODS["irv"]
+    assert both.needs == Others(both).needs == {FIRST, PROFILE}
     assert all(block.needs == {PAIRWISE} for block in PAIR_BLOCKS)
     assert Highest(Tally(Mix(BY_GAP, BY_MEAN, share=0.5))).needs == {Scored(2, "dhondt"), Scored(2, "avg")}
     for score, rule in ((Score, "range"), (ScoreAvg, "avg"), (ScoreDH, "dhondt"), (ScoreHybrid, "hybrid"),
@@ -763,6 +775,7 @@ MARGINS = Margins(Pairwise())
      "Conditional expects a Winner or Condition, got BordaCount BordaCount()"),
     (lambda: METHODS["fptp"] | Tally(Plurality()), TypeError,
      "Union expects a Winner, got CandidateTotals: Tally(Plurality())"),
+    (lambda: Others(Tally(Plurality())), TypeError, "Others expects a Winner, got CandidateTotals: Tally(Plurality())"),
     (lambda: Highest(Tally(Plurality()), among=Tally(Plurality())), TypeError,
      "Highest expects a Winner as among, got CandidateTotals: Tally(Plurality())"),
     # arguments that do not go together, or out of their range
