@@ -1,3 +1,4 @@
+import copy
 import itertools
 
 import numpy as np
@@ -154,6 +155,11 @@ def test_alike_methods_are_one_primitive(store):
     kept, alias = distinct(store, SOURCES + [DAC_TOO])
     assert DAC in kept and DAC_TOO not in kept and alias[DAC_TOO] == DAC
     assert len(kept) == len(SOURCES)
+    small = copy.copy(store)
+    small.rows, small.maps = list(store.rows), list(store.maps)
+    small.keep(kept)
+    np.testing.assert_array_equal(small.stacked(kept)[0], store.stacked(kept)[0])
+    assert all(DAC_TOO not in rows and len(maps) == len(kept) for rows, maps in zip(small.rows, small.maps))
 
 
 def test_unique_conditions_drop_the_alike_and_the_constant(space):

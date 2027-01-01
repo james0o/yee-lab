@@ -269,6 +269,13 @@ class MapStore:
         finally:
             pool.close()
 
+    def keep(self, sources: list[str]):
+        """Forgets the maps in memory of the others: those of a library take gigabytes."""
+        for k, rows in enumerate(self.rows):
+            kept = [source for source in dict.fromkeys(sources) if rows.get(source, -1) >= 0]
+            self.maps[k] = self.maps[k][[rows[source] for source in kept]]
+            self.rows[k] = {source: row for row, source in enumerate(kept)}
+
     def stacked(self, sources: list[str]) -> tuple[np.ndarray, np.ndarray]:
         """(maps (P, 11, K, R, G) int8 of the sources, ok (P,) bool: computed and
         nowhere failed); the store must have every source."""

@@ -333,12 +333,16 @@ def distinct(store: MapStore, sources: list[str]) -> tuple[list[str], dict[str, 
     """The sources that compute on every configuration, of those with the same maps (in
     every state of the voters, everywhere) only the smallest; and {source left out: the
     one kept in its place}."""
-    maps, ok = store.stacked(sources)
+    hashes = [hashlib.blake2b(digest_size=16) for _ in sources]  # of a configuration at a time: all at once
+    for rows, maps in zip(store.rows, store.maps):  # would take as much memory as the store again
+        for source, hashed in zip(sources, hashes):
+            hashed.update(maps[max(rows[source], 0)])
     sizes = [complexity(parse(s)) for s in sources]
-    order = sorted((k for k in range(len(sources)) if ok[k]), key=lambda k: (sizes[k], len(sources[k]), sources[k]))
+    order = sorted((k for k, source in enumerate(sources) if all(rows[source] >= 0 for rows in store.rows)),
+                   key=lambda k: (sizes[k], len(sources[k]), sources[k]))
     kept, by_key, alias = [], {}, {}
     for k in order:
-        key = hashlib.blake2b(maps[k].tobytes(), digest_size=16).digest()
+        key = hashes[k].digest()
         if key in by_key:
             alias[sources[k]] = by_key[key]
         else:
@@ -967,6 +971,7 @@ def run(out: Path, runs: Path = Path("runs"), max_size: int = 8, same_size: floa
     store.compute(sources + probes + duels(store), workers, log=log)
     items, alias = distinct(store, sources)
     probes = [probe for probe in probes if all(rows.get(probe, -1) >= 0 for rows in store.rows)]
+    store.keep(items + probes + duels(store))
     space = Space(store, items, pixel_median=pixel_median, probes=probes, alias=alias)
     search = Search(space)
     log(f"library: {len(sources)} methods, {len(items)} of them distinct on {len(store.configs)} configurations "
