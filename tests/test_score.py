@@ -794,11 +794,12 @@ def _raised_by(points, candidates, levels, rule=RANGE):
     return np.where(ranked, below[..., :, None], 0)
 
 
-def _moved_by(points, candidates, levels, a, b, bury, compromise, rule=RANGE):
+def _moved_by(points, candidates, levels, a, b, bury, compromise, rule=RANGE, thirds=(None, None)):
     """M[..., c, e]: how much the strict comparison of c and e of the voter at each point
     moves, mixed over the kinds of strategic voters by their shares: burying (the
     frontrunner of a and b ranked lower gets 0), compromising (the other gets the top score
-    if neither is first) and both. Two numbers as `bury`: the shares that bury a and b."""
+    if neither is first) and both. Two numbers as `bury`: the shares that bury a and b. Those
+    give the third candidate c of their one of `thirds`, (c, raised), the top score or 0 too."""
     rank = np.argsort(np.argsort(distances(points, candidates), axis=-1, kind="stable"), axis=-1)
     scores = scored(points, candidates, levels, rule).astype(np.int64)
     upper = np.where(rank[..., a] < rank[..., b], a, b)[..., None]
@@ -816,6 +817,9 @@ def _moved_by(points, candidates, levels, a, b, bury, compromise, rule=RANGE):
         changed = scores.copy()
         if buries:
             np.put_along_axis(changed, lower, 0, axis=-1)
+            for c, third in zip((a, b), thirds):
+                if third:
+                    changed[lower[..., 0] == c, third[0]] = levels - 1 if third[1] else 0
         if compromises:
             raised_ = np.where(neither[..., None], levels - 1, np.take_along_axis(changed, upper, axis=-1))
             np.put_along_axis(changed, upper, raised_, axis=-1)
@@ -865,31 +869,33 @@ def test_moved_grades_are_the_mean_of_each_rectangle(levels, rule):
         moved_grades(ballot_table(xs, ys, FIVE, levels, sub, rule), a, b)
 
 
-@pytest.mark.parametrize("bury, compromise", [(0.4, 0.3), (1, 0), (0, 1), ((0.4, 0.0), 0.3), ((0.0, 1.0), 0)])
+@pytest.mark.parametrize("bury, compromise, thirds", [
+    (0.4, 0.3, ((1, True), (2, False))), (1, 0, (None, None)), (0, 1, (None, None)), ((0.4, 0.0), 0.3, (None, None)),
+    ((0.0, 1.0), 0, (None, (2, True)))])
 @pytest.mark.parametrize("rule", [RANGE, CLUSTER])
 @pytest.mark.parametrize("levels", [2, 6])
-def test_moved_comparisons_are_the_mean_of_each_rectangle(levels, rule, bury, compromise):
+def test_moved_comparisons_are_the_mean_of_each_rectangle(levels, rule, bury, compromise, thirds):
     """In a rectangle with one ballot and one order at its corners, the ballot moved; in the
     others the mean of the ballots moved at their sub x sub points. Only the pairs with a
-    frontrunner move."""
+    frontrunner move, and those with a third candidate that the burying voters move too."""
     xs, ys, sub, a, b = np.linspace(0, 1, 41) ** 1.3, np.linspace(-0.2, 1.1, 31), 4, 3, 0
     table = ballot_table(xs, ys, FIVE, levels, sub, rule, by_order=True)
-    short = np.moveaxis(moved_comparisons(table, a, b, bury, compromise), (0, 1), (-2, -1))
+    short = np.moveaxis(moved_comparisons(table, a, b, bury, compromise, thirds=thirds), (0, 1), (-2, -1))
     grid_points = np.stack(np.meshgrid(xs, ys, indexing="ij"), axis=-1)
     corners = np.concatenate([scored(grid_points, FIVE, levels, rule),
                               np.argsort(distances(grid_points, FIVE), axis=-1, kind="stable")], axis=-1)
     whole = ((corners[:-1, :-1] == corners[1:, :-1]) & (corners[:-1, :-1] == corners[:-1, 1:])
              & (corners[:-1, :-1] == corners[1:, 1:])).all(axis=-1)
-    np.testing.assert_allclose(short[whole], _moved_by(grid_points, FIVE, levels, a, b, bury, compromise,
-                                                        rule)[:-1, :-1][whole], rtol=0, atol=1e-6)
+    np.testing.assert_allclose(short[whole], _moved_by(grid_points, FIVE, levels, a, b, bury, compromise, rule,
+                                                        thirds)[:-1, :-1][whole], rtol=0, atol=1e-6)
     at = (np.arange(sub) + 0.5) / sub
     inner_x = (xs[:-1, None] + at * np.diff(xs)[:, None]).ravel()
     inner_y = (ys[:-1, None] + at * np.diff(ys)[:, None]).ravel()
     inner = _moved_by(np.stack(np.meshgrid(inner_x, inner_y, indexing="ij"), axis=-1), FIVE, levels, a, b, bury,
-                      compromise, rule)
+                      compromise, rule, thirds)
     mean = inner.reshape(40, sub, 30, sub, 5, 5).mean(axis=(1, 3))
     np.testing.assert_allclose(short[~whole], mean[~whole], rtol=0, atol=1e-6)
-    others = [1, 2, 4]
+    others = [c for c in (1, 2, 4) if c not in [third[0] for third in thirds if third]]
     assert (short[..., np.ix_(others, others)[0], np.ix_(others, others)[1]] == 0).all()
     assert np.abs(short).max() > 0.1  # not vacuous
 
@@ -1258,8 +1264,8 @@ def test_compromising_adds_at_most_what_was_not_given_by_those_who_rank_neither_
 def test_the_score_grid_gives_the_shares_of_the_points_of_a_pair(model):
     """What burying takes back and compromising adds are those of buried_shares and
     raised_shares at the points asked for, from the rows and columns they need; the
-    shares of every score that they move, at most those of all voters, and how much the
-    comparisons move are those of sampled voters moved one at a time."""
+    shares of every score that they move, at most those of all voters, those of a third
+    candidate and how much the comparisons move are those of sampled voters moved one at a time."""
     candidates, levels, a, b = CANDIDATES[5], 6, 3, 1
     grid = ScoreGrid(candidates, model, model.medians, levels)
     cells = np.array([(5, 9), (24, 24), (40, 3), (5, 3), (24, 9)])
@@ -1275,6 +1281,13 @@ def test_the_score_grid_gives_the_shares_of_the_points_of_a_pair(model):
     for k, node in enumerate(cells[:2]):
         sampled = _moved_grades_by(_sample(model, tuple(node), rng), candidates, levels, a, b).mean(axis=0)
         np.testing.assert_allclose(moving[:, k], sampled, rtol=0, atol=SAMPLED)
+    for c in (0, 2, 4):  # a third one: of the voters who rank b above a, and a above b
+        third = grid.third_grades(a, b, c, cells)[:, 0]
+        points = _sample(model, tuple(cells[0]), rng)
+        nearest = distances(points, candidates)
+        sides = np.stack([nearest[..., b] < nearest[..., a], nearest[..., a] < nearest[..., b]], -1)
+        scores = np.eye(levels)[scored(points, candidates, levels)[..., c]]
+        np.testing.assert_allclose(third, (sides[..., None] * scores[..., None, :]).mean(axis=0), rtol=0, atol=SAMPLED)
     moved = grid.moved(a, b, 0.4, 0.3, cells)
     assert moved.shape == (5, 5, 5)
     np.testing.assert_allclose(moved, -np.swapaxes(moved, -1, -2), atol=1e-12)

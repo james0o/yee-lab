@@ -700,14 +700,23 @@ class ScoreGrid:
         values = self._at(short, [(0, row) for row in range(short.shape[1])], cells, mask)
         return np.moveaxis(values.reshape(len(cells), 2, 2, self.levels), 1, 0)
 
+    def third_grades(self, a: int, b: int, third: int, cells: np.ndarray, mask=None) -> np.ndarray:
+        """(2, P, levels): the share of the voters of each point at each score of a third
+        candidate, of those who bury a [0] and those who bury b [1] (score.third_grades)."""
+        short = score.third_grades(self.table, a, b, third).reshape(1, -1, *self.table.shape)
+        values = self._at(short, [(0, row) for row in range(short.shape[1])], cells, mask)
+        return np.moveaxis(values.reshape(len(cells), 2, self.levels), 1, 0)
+
     def moved(self, a: int, b: int, bury: float | tuple[float, float], compromise: float, cells: np.ndarray,
-              tie_weight: float = 0.0, mask=None) -> np.ndarray:
+              tie_weight: float = 0.0, thirds: score.Thirds = (None, None), mask=None) -> np.ndarray:
         """(P, C, C): how much the score comparisons of the voters of each point
         move where `bury` of them bury and `compromise` of them compromise against the
-        frontrunners a and b (score.moved_comparisons); only the pairs with a or b move."""
-        short = score.moved_comparisons(self.table, a, b, bury, compromise, tie_weight)
+        frontrunners a and b (score.moved_comparisons); only the pairs with a or b, or with
+        one of `thirds`, move."""
+        short = score.moved_comparisons(self.table, a, b, bury, compromise, tie_weight, thirds)
         n = len(self.candidates)
-        pairs = [(c, e) for c in range(n) for e in range(c + 1, n) if a in (c, e) or b in (c, e)]
+        moving = {a, b, *(third[0] for third in thirds if third)}
+        pairs = [(c, e) for c in range(n) for e in range(c + 1, n) if c in moving or e in moving]
         values = self._at(short, pairs, cells, mask)
         moved = np.zeros((len(cells), n, n))
         for k, (c, e) in enumerate(pairs):
@@ -732,6 +741,9 @@ class _Within:
     def moved_grades(self, a: int, b: int, cells: np.ndarray) -> np.ndarray:
         return self.grid.moved_grades(a, b, cells, self.mask)
 
+    def third_grades(self, a: int, b: int, third: int, cells: np.ndarray) -> np.ndarray:
+        return self.grid.third_grades(a, b, third, cells, self.mask)
+
     def moved(self, a: int, b: int, bury: float | tuple[float, float], compromise: float, cells: np.ndarray,
-              tie_weight: float = 0.0) -> np.ndarray:
-        return self.grid.moved(a, b, bury, compromise, cells, tie_weight, self.mask)
+              tie_weight: float = 0.0, thirds: score.Thirds = (None, None)) -> np.ndarray:
+        return self.grid.moved(a, b, bury, compromise, cells, tie_weight, thirds, self.mask)

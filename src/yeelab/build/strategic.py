@@ -15,7 +15,9 @@ Burial(method, share, only_if_pays=True) buries only where that pays: only the v
 rank the losing frontrunner higher bury the winning one, and only at the points where
 theirs then wins; everywhere else no one buries. With answered=True the camp of the
 winning one answers by burying back where that keeps its win, so burial pays only where
-no such answer does.
+no such answer does. With pushover=Tally(ballot) the losing camp may also help a weak third
+candidate instead, the one with the highest of those totals that theirs beats, so that theirs
+meets it at last and not the winner, and the camp of the winner may bury that one too.
 
 The others vote sincerely, and share 0 is the method itself. The strategies combine:
 Bullet(Burial(Compromise(method, y), q), b) is the method where b of the voters bullet
@@ -53,9 +55,10 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from yeelab.build.blocks import Highest, Plurality, Result, Tally, Winner, _expect
+from yeelab.build.blocks import CandidateTotals, Highest, Plurality, Result, Tally, Winner, _expect, _top_two
 from yeelab.build.voters import (FIRST, PAIRWISE, PROFILE, Ballots, Graded, Scored, ScoredPairwise, Share, Striped,
                                  Voters)
+from yeelab.score import Thirds
 
 POLL = Highest(Tally(Plurality()), n=2)  # the default frontrunners: the two with the most first choices
 NO_TILT = (0.0, 0.0)  # the same share of strategic voters everywhere
@@ -125,7 +128,8 @@ def _bullet(voters: Voters, share: float) -> Voters:
     return replace(voters, **changed)
 
 
-def burying(voters: Voters, share: float, a: int, b: int, tilt=NO_TILT, camp: int | None = None) -> Voters:
+def burying(voters: Voters, share: float, a: int, b: int, tilt=NO_TILT, camp: int | None = None,
+            thirds: Thirds = (None, None)) -> Voters:
     """The voters with `share` of them, at every point, burying whichever of the
     frontrunners a and b they rank lower: they rank it last, and on a score ballot give
     it 0. The rest, and the bullet ballots, which rank it among the last already, vote
@@ -147,33 +151,75 @@ def burying(voters: Voters, share: float, a: int, b: int, tilt=NO_TILT, camp: in
     the voters by its own share (_by_strips).
 
     With `camp`, one of a and b, only its camp buries: `share` of the voters who rank it
-    above the other frontrunner, who bury that one. The others vote as before."""
+    above the other frontrunner, who bury that one. The others vote as before.
+
+    With `thirds`, those who bury a and those who bury b also move a third candidate each.
+    With (c, True) they raise it: to the top score and a rank directly below their first
+    choice, whom they would rather see win. With (c, False) they bury it as well: 0 and a rank
+    directly above the frontrunner they bury, whom they like less than the other one. Those
+    whose first choice it is give it up for the frontrunner they like more, as those who
+    compromise do, so their first choices change."""
     if camp not in (None, a, b):
         raise ValueError(f"the camp that buries must be a frontrunner, {a} or {b}, not {camp}")
-    return _by_strips(voters, share, tilt, lambda part, s: _bury(part, s, a, b, camp))
+    if any(third and third[0] in (a, b) for third in thirds):
+        raise ValueError(f"the thirds must be other candidates than the frontrunners {a} and {b}, got {thirds}")
+    return _by_strips(voters, share, tilt, lambda part, s: _bury(part, s, a, b, camp, thirds))
 
 
-def _bury(voters: Voters, share: float, a: int, b: int, camp: int | None = None) -> Voters:
+def _bury(voters: Voters, share: float, a: int, b: int, camp: int | None = None,
+          thirds: Thirds = (None, None)) -> Voters:
     """burying() of voters of one share."""
     # the shares that bury a, of the voters who rank it lower, and that bury b
     shares = (share if camp != a else 0.0, share if camp != b else 0.0)
-    changed = _against(voters, a, b, bury=shares) if voters.scored_pairwise else {}
+    thirds = tuple(third if of else None for third, of in zip(thirds, shares))
+    changed = _against(voters, a, b, bury=shares, thirds=thirds) if voters.scored_pairwise else {}
     if voters.probs is not None:
         rankings = np.asarray(voters.rankings)
         position = np.argsort(rankings, axis=1)
         lower = np.where(position[:, a] > position[:, b], a, b)  # the one each ranking buries
-        rest = rankings[rankings != lower[:, None]].reshape(len(rankings), -1)
-        buried = np.column_stack([rest, lower]).astype(rankings.dtype)
-        if camp is not None:
-            buried[lower == camp] = rankings[lower == camp]
-        changed.update(_moved_profile(voters, share, rankings, buried))
+        place, last = 2 * position, 2 * position.shape[1]  # even numbers, a third goes between two
+        place[np.arange(len(place)), lower] = last
+        for c, third in zip((a, b), thirds):
+            if third:
+                place[lower == c, third[0]] = np.minimum(place[lower == c, third[0]], 1) if third[1] else last - 1
+        place = np.where((lower == camp)[:, None], position, place)
+        moved = np.argsort(place, axis=1).astype(rankings.dtype)
+        changed.update(_moved_profile(voters, share, rankings, moved))
+        if voters.first is not None and any(thirds):
+            changed["first"] = voters.first + share * _moved_firsts(voters, rankings, moved)
     elif voters.pairwise is not None:
         raise ValueError("burial on pairwise shares needs the profile")
+    elif any(thirds):
+        changed["first"] = None  # the profile tells who gives up their first choice
     if voters.unscored:
         changed["unscored"] = _moved_scores(voters, a, b, shares, "taken")
     if voters.graded:
         changed["graded"] = _moved_grades(voters, a, b, shares, bury=True)
+    if any(thirds):
+        _move_thirds(voters, share, a, b, thirds, changed)
     return replace(voters, **changed)
+
+
+def _move_thirds(voters: Voters, share: float, a: int, b: int, thirds: Thirds, changed: dict):
+    """The score shares `changed` by burying, where `share` of the voters who bury a and of those
+    who bury b move a third candidate each too (ScoreGrid.third_grades), in place: from
+    their scores of it to the top score, or to 0."""
+    for side, third in enumerate(thirds):
+        if third is None:
+            continue
+        c, raised = third
+
+        def moving(scored):  # the part of them at each score of c, and the part of the top score each does not give it
+            part = voters.grid(scored).third_grades(a, b, c, voters.cells.reshape(-1, 2))[side]
+            return share * voters.kept * part.reshape(*voters.shape, -1), np.linspace(1, 0, part.shape[-1])
+
+        for key, unscored in changed.get("unscored", {}).items():
+            part, below = moving(key)
+            unscored[..., c] = np.maximum(unscored[..., c] + part @ ((0 if raised else 1) - below), 0.0)
+        for key, graded in changed.get("graded", {}).items():
+            part, _ = moving(key.scored)
+            graded[..., c, :] = np.maximum(graded[..., c, :] - part, 0.0)
+            graded[..., c, -1 if raised else 0] += part.sum(axis=-1)
 
 
 def compromising(voters: Voters, share: float, a: int, b: int, tilt=NO_TILT) -> Voters:
@@ -216,8 +262,7 @@ def _compromise(voters: Voters, share: float, a: int, b: int) -> Voters:
         raised = np.column_stack([upper, rest]).astype(rankings.dtype)
         changed.update(_moved_profile(voters, share, rankings, raised))
         if voters.first is not None:
-            firsts = np.eye(rankings.shape[1], dtype=voters.probs.dtype)
-            changed["first"] = voters.first + share * (voters.probs @ (firsts[raised[:, 0]] - firsts[rankings[:, 0]]))
+            changed["first"] = voters.first + share * _moved_firsts(voters, rankings, raised)
     elif voters.pairwise is not None:
         raise ValueError("compromise on pairwise shares needs the profile")
     else:
@@ -302,6 +347,12 @@ def _moved_profile(voters: Voters, share: float, rankings: np.ndarray, moved: np
     return changed
 
 
+def _moved_firsts(voters: Voters, rankings: np.ndarray, moved: np.ndarray) -> np.ndarray:
+    """The first-choice shares of the voters where each ranking is marked `moved`, minus theirs."""
+    firsts = np.eye(rankings.shape[1], dtype=voters.probs.dtype)
+    return voters.probs @ (firsts[moved[:, 0]] - firsts[rankings[:, 0]])
+
+
 def _moved_scores(voters: Voters, a: int, b: int, shares: tuple[float, float], points: str) -> dict:
     """The part not given of every score ballot, moved by `shares` of the voters who do
     not bullet vote, for a and for b: taken back by burying ("taken") or added by
@@ -317,14 +368,18 @@ def _moved_scores(voters: Voters, a: int, b: int, shares: tuple[float, float], p
     return unscored
 
 
-def _against(voters: Voters, a: int, b: int, bury: tuple[float, float] = (0.0, 0.0), compromise: float = 0.0) -> dict:
+def _against(voters: Voters, a: int, b: int, bury: tuple[float, float] = (0.0, 0.0), compromise: float = 0.0,
+             thirds: Thirds = (None, None)) -> dict:
     """The strategies against the frontrunners a and b noted for the score comparisons,
     with `bury` more of the voters burying a and b, and `compromise` more compromising."""
     if voters.frontrunners is not None and set(voters.frontrunners) != {a, b}:
         raise ValueError(f"strategies against frontrunners {voters.frontrunners} and {(a, b)} at once")
+    if any(bury) and voters.bury and any((*thirds, *voters.thirds)):
+        raise ValueError("voters who bury and move a third candidate too bury only once")
     before = voters.bury if isinstance(voters.bury, tuple) else (voters.bury, voters.bury)
     buried = tuple(old + new - old * new for old, new in zip(before, bury if a < b else bury[::-1]))
     return {"frontrunners": (min(a, b), max(a, b)), "bury": buried[0] if buried[0] == buried[1] else buried,
+            "thirds": (thirds if a < b else thirds[::-1]) if any(thirds) else voters.thirds,
             "compromise": voters.compromise + compromise - voters.compromise * compromise}
 
 
@@ -332,6 +387,22 @@ def _prefers(rankings: np.ndarray) -> np.ndarray:
     """P[r, c * C + e] = 1 where ranking r (R, C) ranks c above e, else 0, (R, C * C)."""
     position = np.argsort(rankings, axis=1)
     return (position[:, :, None] < position[:, None, :]).reshape(len(rankings), -1).astype(np.int8)
+
+
+def pushed(totals: np.ndarray, pairwise: np.ndarray, camp, rival) -> Result:
+    """The third candidate that the camp of the frontrunner `camp` would help against the
+    other one, `rival` (a candidate or one at every point), and the margin of the choice: of
+    those that theirs beats head to head, d = `pairwise` (..., C, C), whom it must beat where
+    they meet, the one with the highest of the `totals` (..., C), which needs the least help;
+    of all the others where it beats none."""
+    camp, rival = (np.broadcast_to(c, totals.shape[:-1])[..., None] for c in (camp, rival))
+    d = np.take_along_axis(pairwise, camp[..., None], axis=-2)[..., 0, :]
+    lead = d - np.take_along_axis(pairwise, camp[..., None], axis=-1)[..., 0]
+    third = (np.arange(totals.shape[-1]) != camp) & (np.arange(totals.shape[-1]) != rival)
+    beaten = third & (lead > 0)
+    chosen, gap = _top_two(np.where(np.where(beaten.any(axis=-1, keepdims=True), beaten, third), totals, -np.inf))
+    return chosen, np.minimum(gap, np.where(third, np.abs(lead), np.inf).min(axis=-1))
+
 
 # ---------------------------------------------------------------- Blocks
 
@@ -518,10 +589,18 @@ class Burial(_Frontrunners):
     as before. So where each of the two wins by burying alone, the one who wins with both
     camps burying does, on both sides of the border without burial, and they swap only
     where that elects a third candidate. The method is evaluated with both camps burying
-    too, and with one of them where that matters (_answered)."""
+    too, and with one of them where that matters (_answered).
+
+    With `pushover`, totals as Tally(ballot), the losing camp may also help a third candidate
+    their frontrunner beats (pushed), a pushover: they give it the top score and rank it
+    directly below their first choice, and bury the winner (burying `thirds`), e.g. so that
+    theirs meets it in a runoff and not the winner. They bury or help where either one pays.
+    With `answered` the camp of the winner answers by burying the other frontrunner, or that
+    and the third candidate; where a third one is helped, only the latter."""
 
     only_if_pays: bool = field(default=False, kw_only=True)
     answered: bool = field(default=False, kw_only=True)
+    pushover: CandidateTotals | None = field(default=None, kw_only=True)
 
     def __post_init__(self):
         super().__post_init__()
@@ -530,18 +609,24 @@ class Burial(_Frontrunners):
                 raise TypeError(f"Burial {option} must be True or False, got {getattr(self, option)!r}")
         if self.answered and not self.only_if_pays:
             raise ValueError("Burial answered needs only_if_pays=True: otherwise both camps bury everywhere")
+        if self.pushover is not None:
+            _expect(self, self.pushover, CandidateTotals, "CandidateTotals as pushover")
+            if not self.only_if_pays:
+                raise ValueError("Burial pushover needs only_if_pays=True: a third candidate is helped where that pays")
         if self.only_if_pays and self.method.seats != 1:
             raise ValueError(f"Burial only_if_pays needs a method that elects one winner, not {self.method!r}")
 
     @property
     def needs(self) -> frozenset[Share]:
-        """The method's and the poll's, the profile the buried pairwise shares come from,
-        and the ballots of every score ballot, which what burying takes back comes from:
-        the voters bury all their shares, the poll's too."""
+        """The method's, the poll's and those a pushover is chosen by, the profile the buried
+        pairwise shares come from, and the ballots of every score ballot, which what burying
+        takes back comes from: the voters bury all their shares, the poll's too."""
         needs = self.method.needs
         if self.share == 0:
             return needs
         needs |= self.poll.needs
+        if self.pushover is not None:
+            needs |= self.pushover.needs | {PAIRWISE}
         if PAIRWISE in needs:
             needs |= {PROFILE}
         return _striped(needs | _ballots(needs), self)
@@ -552,6 +637,8 @@ class Burial(_Frontrunners):
     def _decided(self, voters: Voters, a: int, b: int, decide) -> Result:
         if not self.only_if_pays:
             return super()._decided(voters, a, b, decide)
+        if self.pushover is not None and voters.n_candidates > 2:
+            return self._pushed(voters, a, b, decide)
         if self.answered:
             return self._answered(voters, a, b, decide)
         first, margin = (np.array(part) for part in decide(voters))
@@ -605,9 +692,38 @@ class Burial(_Frontrunners):
         margin[at] = np.maximum(margin[at], contested_margin[contested])
         return first, margin
 
+    def _pushed(self, voters: Voters, a: int, b: int, decide) -> Result:
+        """_decided() where the losing camp buries or helps a third candidate, whichever pays. The
+        margin is the smallest of all the results the winner follows from, and of the choice of
+        the third candidate."""
+        first, margin = (np.array(part) for part in decide(voters))
+        totals, won = self.pushover.evaluate(voters), {c: _wins(first, c) for c in (a, b)}
+        for camp, winner in ((a, b), (b, a)):
+            thirds, gap = pushed(totals, voters.pairwise, camp, winner)
+            for third in np.unique(thirds[won[winner]]).tolist():
+                points = np.flatnonzero(won[winner] & (thirds == third))
+                margin[points] = np.minimum(margin[points], gap[points])
+                there, left = voters.at(points), np.ones(len(points), dtype=bool)  # where nothing pays yet
+                raised, buried = (third, True), (third, False)
+                for mine, answers in ((None, (None, buried)), (raised, (buried,))):
+                    def voted(theirs, only=None):  # those who bury a are the camp of b
+                        both = (theirs, mine) if camp == a else (mine, theirs)
+                        return decide(burying(there, self.share, a, b, self.tilt, only, both))
+
+                    found, least = voted(None, camp)
+                    pays = _wins(found, camp)
+                    for theirs in answers if self.answered else ():
+                        answer, answer_margin = voted(theirs)
+                        pays, least = pays & ~_wins(answer, winner), np.minimum(least, answer_margin)
+                    first[points[left & pays]] = found[left & pays]
+                    margin[points] = np.minimum(margin[points], least)
+                    left &= ~pays
+        return first, margin
+
     def _options_repr(self) -> str:
         return (super()._options_repr() + (", only_if_pays=True" if self.only_if_pays else "")
-                + (", answered=True" if self.answered else ""))
+                + (", answered=True" if self.answered else "")
+                + (f", pushover={self.pushover!r}" if self.pushover is not None else ""))
 
 
 def _wins(result: np.ndarray, c: int) -> np.ndarray:

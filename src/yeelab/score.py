@@ -724,6 +724,11 @@ def ballot_table(xs, ys, candidates, levels: int, sub: int, rule: Rule = RANGE,
     return BallotTable(kinds.shape, start, codes, orders, weights, len(candidates), levels - 1, by_order)
 
 
+# of the voters who bury one of two frontrunners and of those who bury the other, the third
+# candidate they move too, None for none, and whether they raise it, to the top score and
+# directly below their first choice unless it is that, or bury it as well, just above the
+# frontrunner
+Thirds = tuple[tuple[int, bool] | None, tuple[int, bool] | None]
 # what tabulate() sums: the points below the top score of each candidate (C, X, Y), the
 # strict comparisons of each pair (C, C, X, Y), what burying takes back and what
 # compromising adds (both C, C, X, Y; given() and raised()), and the share of the voters
@@ -797,8 +802,11 @@ def tabulate(table: BallotTable, kind: int, tie_weight: float = 0.0) -> np.ndarr
 
 
 @njit(cache=True, nogil=True, error_model="numpy")
-def _moved(start, codes, orders, weights, n, top, a, b, bury_a, bury_b, compromise, tie_weight, first, stop, out):
-    """moved_comparisons() of the rectangles first <= k < stop into out (C * C, X * Y)."""
+def _moved(start, codes, orders, weights, n, top, a, b, bury_a, bury_b, compromise, tie_weight, thirds, first, stop,
+           out):
+    """moved_comparisons() of the rectangles first <= k < stop into out (C * C, X * Y). `thirds`
+    (2, 2): the third candidate that those who bury a and those who bury b move too, -1 for
+    none, and the score they give it."""
     scores, moved = np.empty(n, dtype=np.int64), np.empty(n, dtype=np.int64)
     positions, moved_positions = np.empty(n, dtype=np.int64), np.empty(n, dtype=np.int64)
     for k in range(first, stop):
@@ -819,6 +827,7 @@ def _moved(start, codes, orders, weights, n, top, a, b, bury_a, bury_b, compromi
             # changes nothing there
             upper, lower = (a, b) if position_a < position_b else (b, a)
             bury = bury_a if lower == a else bury_b
+            third, given = thirds[0 if lower == a else 1]
             kinds = (bury * (1 - compromise), (1 - bury) * compromise, bury * compromise)  # bury, compromise, both
             for kind in range(3):
                 share = kinds[kind]
@@ -833,16 +842,26 @@ def _moved(start, codes, orders, weights, n, top, a, b, bury_a, bury_b, compromi
                         if positions[c] > positions[lower]:
                             moved_positions[c] -= 1
                     moved_positions[lower] = n - 1
+                    if third >= 0:  # raised directly below the first choice, or buried directly above the other
+                        moved[third] = given
+                        old = moved_positions[third]
+                        new = n - 2 if given == 0 else min(old, 1)
+                        for c in range(n):
+                            if old < moved_positions[c] <= new:
+                                moved_positions[c] -= 1
+                            elif new <= moved_positions[c] < old:
+                                moved_positions[c] += 1
+                        moved_positions[third] = new
                 if kind != 0:  # compromises: the other the top score
                     moved[upper] = top
-                    if positions[upper] > 0:
-                        for c in range(n):
-                            if moved_positions[c] < positions[upper]:
-                                moved_positions[c] += 1
-                        moved_positions[upper] = 0
-                for c in (a, b):  # the pairs with a or b, (a, b) once
+                    before_upper = moved_positions[upper]
+                    for c in range(n):
+                        if moved_positions[c] < before_upper:
+                            moved_positions[c] += 1
+                    moved_positions[upper] = 0
+                for c in (a, b, third if kind != 1 else -1):  # the pairs with a or b or the third, each once
                     for e in range(n):
-                        if e == c or (c == b and e == a):
+                        if c < 0 or e == c or (c != a and e == a) or (c != a and c != b and e == b):
                             continue
                         before = (1 if scores[c] > scores[e] else -1 if scores[c] < scores[e]
                                   else tie_weight * (1 if positions[c] < positions[e] else -1))
@@ -855,7 +874,7 @@ def _moved(start, codes, orders, weights, n, top, a, b, bury_a, bury_b, compromi
 
 
 def moved_comparisons(table: BallotTable, a: int, b: int, bury: float | tuple[float, float], compromise: float,
-                      tie_weight: float = 0.0) -> np.ndarray:
+                      tie_weight: float = 0.0, thirds: Thirds = (None, None)) -> np.ndarray:
     """How much the score comparisons of a table by order move, (C, C, X, Y) float32,
     where `bury` of the voters bury and `compromise` of them compromise against the
     frontrunners a and b, each whatever the other does (blocks.Burial, Compromise): a
@@ -865,16 +884,19 @@ def moved_comparisons(table: BallotTable, a: int, b: int, bury: float | tuple[fl
     comparisons do not add up over the strategies like the scores: a voter who does both
     compares the two frontrunners as neither change alone would, so each kind of voter is
     counted on its own. Two numbers as `bury` are the shares of the voters who rank a lower
-    that bury a, and of those who rank b lower that bury b."""
+    that bury a, and of those who rank b lower that bury b. With `thirds` those who bury a and
+    those who bury b each give a third candidate the top score or 0 too (Thirds), and its
+    comparisons move as well."""
     if not table.by_order:
         raise ValueError("the comparisons of strategic voters need a ballot table by order")
     n = table.candidates
     cells = table.shape[0] * table.shape[1]
     bury_a, bury_b = bury if isinstance(bury, tuple) else (bury, bury)
+    moves = tuple((-1, 0) if third is None else (int(third[0]), table.top if third[1] else 0) for third in thirds)
     out = np.empty((n * n, cells), dtype=np.float32)
     threads.in_chunks(lambda first, stop: _moved(table.start, table.codes, table.orders, table.weights, n, table.top,
                                              a, b, float(bury_a), float(bury_b), float(compromise), float(tie_weight),
-                                             first, stop, out),
+                                             moves, first, stop, out),
                       cells, CELLS)
     return out.reshape((n, n) + table.shape)
 
@@ -922,6 +944,35 @@ def moved_grades(table: BallotTable, a: int, b: int) -> np.ndarray:
                                                         table.candidates, table.top, a, b, first, stop, out),
                       cells, CELLS)
     return out.reshape((2, 2, levels) + table.shape)
+
+
+@njit(cache=True, nogil=True, error_model="numpy")
+def _third_grades(start, codes, orders, weights, n, top, a, b, third, first, stop, out):
+    """third_grades() of the rectangles first <= k < stop into out (2 * levels, X * Y)."""
+    for k in range(first, stop):
+        for row in range(out.shape[0]):
+            out[row, k] = 0.0
+        for t in range(start[k], start[k + 1]):
+            for position in range(n):
+                c = (orders[t] >> (BITS * position)) & MASK
+                if c == a or c == b:  # the one ranked higher: the voter buries the other
+                    break
+            side = 1 if c == a else 0
+            out[side * (top + 1) + top - ((codes[t] >> (BITS * third)) & MASK), k] += weights[t]
+
+
+def third_grades(table: BallotTable, a: int, b: int, third: int) -> np.ndarray:
+    """The share of the voters of every rectangle of a table by order at each score of the
+    candidate `third`, of those who rank b above a [0] and a above b [1], (2, levels, X, Y)
+    float32: what those who bury a and those who bury b turn to the top score or to 0 where
+    they move a third candidate too (Thirds)."""
+    levels = table.top + 1
+    cells = table.shape[0] * table.shape[1]
+    out = np.empty((2 * levels, cells), dtype=np.float32)
+    threads.in_chunks(lambda first, stop: _third_grades(table.start, table.codes, table.orders, table.weights,
+                                                        table.candidates, table.top, a, b, third, first, stop, out),
+                      cells, CELLS)
+    return out.reshape((2, levels) + table.shape)
 
 
 def unscored(xs, ys, candidates, levels: int, sub: int, rule: Rule = RANGE,

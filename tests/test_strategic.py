@@ -760,6 +760,29 @@ def test_burying_twice_adds_up_by_camp():
         assert burying(once, 0.5, a, b).bury == (0.5, 0.7)
 
 
+def test_burying_voters_move_a_third_candidate():
+    """Those who bury 0 rank 3 directly below their first choice, and those who bury 1 rank 2
+    directly above it, also where it is their first choice; the scores follow."""
+    rankings = np.array([[2, 0, 3, 1], [0, 2, 1, 3], [1, 2, 3, 0], [3, 2, 1, 0]])
+    thirds = ((3, True), (2, False))
+    moved = burying(voters_of(rankings, np.full((1, 4), 0.25)), 0.4, 0, 1, thirds=thirds)
+    np.testing.assert_array_equal(moved.rankings[4:], [[0, 3, 2, 1], [0, 3, 2, 1], [1, 3, 2, 0], [3, 2, 1, 0]])
+    np.testing.assert_allclose(moved.first, [[0.35, 0.25, 0.15, 0.25]])
+    first, second = SCORE_BALLOT.scored, Graded(SCORE_BALLOT.scored)
+    voters = regions.voters({first, second, Ballots(first)}, MODEL_CANDIDATES, MODELS[0], 4)
+    a, b, c = 0, 1, 2
+    for third in ((c, True), (c, False)):
+        moved = burying(voters, 0.4, a, b, thirds=(third, None))
+        lower = burying(voters, 0.4, a, b)
+        np.testing.assert_allclose(moved.unscored[first], moved.graded[second] @ np.linspace(1, 0, 6), atol=1e-6)
+        others = [e for e in range(len(MODEL_CANDIDATES)) if e != c]
+        np.testing.assert_array_equal(moved.graded[second][..., others, :], lower.graded[second][..., others, :])
+        change = moved.unscored[first][..., c] - voters.unscored[first][..., c]
+        assert ((change <= 0) if third[1] else (change >= 0)).all() and np.abs(change).max() > 0.01
+    with pytest.raises(ValueError, match="the thirds must be other candidates than the frontrunners 0 and 1"):
+        burying(voters, 0.4, 0, 1, thirds=(None, (0, True)))
+
+
 def test_burial_only_where_it_pays(profile):
     """By its definition, point by point: where one frontrunner wins without burial and
     the other one with its camp burying the winner, the other one; everywhere else the
@@ -859,6 +882,12 @@ def test_burial_only_where_it_pays_is_a_block():
         Burial(borda, 0.3, only_if_pays=True, answered=None)
     with pytest.raises(ValueError, match="Burial answered needs only_if_pays=True"):
         Burial(borda, 0.3, answered=True)
+    helping = Burial(borda, 0.3, only_if_pays=True, answered=True, pushover=Tally(SCORE_BALLOT))
+    assert eval(repr(helping)) == helping != answered and SCORE_BALLOT.scored in helping.needs
+    with pytest.raises(ValueError, match="Burial pushover needs only_if_pays=True"):
+        Burial(borda, 0.3, pushover=Tally(SCORE_BALLOT))
+    with pytest.raises(TypeError, match="Burial expects CandidateTotals as pushover, got a Winner"):
+        Burial(borda, 0.3, only_if_pays=True, pushover=irv)
 
 # ---------------------------------------------------------------- All together
 
@@ -1208,8 +1237,8 @@ def test_burial_only_where_it_pays_on_the_voters_of_a_model(model):
     other. Tilted by almost 0 it is the same, strip by strip; tilted to one side it still
     only changes so. FPTP and the two-round system, which burial cannot move, stay. Where
     the camp of the winner answers, burial pays at fewer points, and only where it does
-    without the answer."""
-    paid = {}
+    without the answer; where the losing camp may help a third candidate, at more."""
+    paid, pushed = {}, {}
     for name in ("fptp", "two_round", "borda", "score", "star", "mj"):
         method = METHODS[name]
         voters = regions.voters(method.needs | POLL.needs, MODEL_CANDIDATES, model, 24)
@@ -1230,7 +1259,19 @@ def test_burial_only_where_it_pays_on_the_voters_of_a_model(model):
         still = answered != sincere
         np.testing.assert_array_equal(answered[still], winner[still], err_msg=name)
         assert still.mean() < paid[name] or paid[name] == 0, name
+        if name not in ("two_round", "star"):
+            continue
+        # a third candidate helped pays at more points, and there only for the other frontrunner too
+        _, helped, _ = regions.winners(Burial(method, 0.5, only_if_pays=True, pushover=Tally(SCORE_BALLOT)),
+                                       MODEL_CANDIDATES, model, 24)
+        np.testing.assert_array_equal(helped[winner != sincere], winner[winner != sincere], err_msg=name)
+        pushed[name] = (helped != sincere).mean()
+        _, answered, _ = regions.winners(Burial(method, 0.5, only_if_pays=True, answered=True,
+                                                pushover=Tally(SCORE_BALLOT)), MODEL_CANDIDATES, model, 24)
+        still = answered != sincere
+        np.testing.assert_array_equal(answered[still], helped[still], err_msg=name)
     assert paid["fptp"] == paid["two_round"] == 0 < min(paid[name] for name in ("borda", "score", "star", "mj"))
+    assert pushed["two_round"] == 0 and pushed["star"] > paid["star"]
 
 
 @pytest.mark.parametrize("model", MODELS, ids=lambda m: m.distribution)

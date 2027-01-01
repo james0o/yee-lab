@@ -38,6 +38,9 @@ only those at the points of its grid.
                         score comparisons move where those shares of the voters bury
                         and compromise, each whatever the other does; two numbers as
                         `bury` are the shares that bury a and that bury b
+                    third_grades(a, b, c, cells)   (2, P, levels): the share of the voters
+                        at each score of a third candidate c, of those who rank b above a and
+                        of those who rank a above b: what they move who bury a or b and c too
     strips      (Striped(angle)): the voters cut into STRIPS strips across a direction,
                 each with every other share of its own voters (strips, a Voters each,
                 whose shares add up to these, and mass (...,), the share of the voters
@@ -56,7 +59,7 @@ from scipy.special import logit
 STRIPS = 8  # strips of the voters across the direction of a tilt (Striped)
 CENTRE = np.array([0.5, 0.5])  # where a tilt leaves the share of strategic voters as it is
 
-from yeelab.score import DELTA, KAPPA, MU, POWER, RANGE, VOTES, Rule
+from yeelab.score import DELTA, KAPPA, MU, POWER, RANGE, VOTES, Rule, Thirds
 
 
 @dataclass(frozen=True)
@@ -177,9 +180,10 @@ class Voters:
     # yet (Voters.compared): the shares of the voters who bury and who compromise, each
     # whatever the other does, of the part `kept` of the voters, those who do not bullet
     # vote (strategic.py); two numbers as `bury` are the shares that bury each frontrunner,
-    # of the voters who rank it lower
+    # of the voters who rank it lower, and `thirds` the third candidates those move too (score.Thirds)
     frontrunners: tuple[int, int] | None = None
     bury: float | tuple[float, float] = 0.0
+    thirds: Thirds = (None, None)
     compromise: float = 0.0
     kept: float = 1.0
     # the voters of each strip (Striped), whose shares add up to these, and the share of
@@ -237,11 +241,10 @@ class Voters:
         if self.strips is not None:
             return sum(part.compared(key) for part in self.strips)
         grid = self.grid(key.scored)
-        if key.tie_weight:
-            moved = grid.moved(*self.frontrunners, self.bury, self.compromise, self.cells.reshape(-1, 2),
-                               key.tie_weight)
-        else:
-            moved = grid.moved(*self.frontrunners, self.bury, self.compromise, self.cells.reshape(-1, 2))
+        options = {"tie_weight": key.tie_weight} if key.tie_weight else {}
+        if any(self.thirds):
+            options["thirds"] = self.thirds
+        moved = grid.moved(*self.frontrunners, self.bury, self.compromise, self.cells.reshape(-1, 2), **options)
         return comparisons + self.kept * moved.reshape(comparisons.shape)
 
     def grid(self, scored: Scored):
