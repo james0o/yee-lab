@@ -4,7 +4,7 @@
                               Conditional, Eliminate,
                               Highest, Lead, Margins, Mix, Pairwise, Plurality, Score, Coarse, CoarseTrim,
                               ScoreAvg, ScoreCluster, ScoreComparisons, ScoreDH, ScoreHybrid,
-                              Smith, StrongestPaths, Tally, Top, Unbeaten, Weakest)
+                              SecondRound, Smith, StrongestPaths, Tally, Top, Unbeaten, Weakest)
 
     borda   = Highest(Tally(BordaCount()))
     fptp    = Highest(Tally(Plurality()))   # = Eliminate(Tally(Plurality()), how="all")
@@ -22,6 +22,8 @@
     koth    = Unbeaten(M, against=fptp, order=Tally(Plurality()))  # king of the hill
     # the two finalists head to head; a tie is a draw (no one, voting.CYCLE)
     two_round = Unbeaten(M, among=Highest(Tally(Plurality()), n=2))
+    # the two in a second round of voting, where the voters come again and vote sincerely
+    SecondRound(Highest(Tally(Plurality()), n=2))
     # FPTP where someone has 55% of the first choices, else the two-round system; Borda
     # where its winner leads by 2% of the C - 1 points, else Schulze (totals from 0 to 1)
     Conditional(Top(Tally(Plurality())) > 0.55, fptp, two_round)
@@ -115,6 +117,7 @@ from yeelab.build.blocks import (
     ScoreCluster,
     ScoreDH,
     ScoreHybrid,
+    SecondRound,
     Smith,
     StrongestPaths,
     Tally,
@@ -137,7 +140,7 @@ __all__ = [
     "D21", "DescendingCoalitions", "Dominance", "Drawn",
     "Conditional", "Eliminate", "Highest", "Lead", "Margins", "Measure", "Mix", "PairDiffs", "PairShares",
     "Pairwise", "Plurality", "Score", "ScoreComparisons", "ScoreAvg", "ScoreCluster", "ScoreDH",
-    "ScoreHybrid", "Sincere", "Smith", "StrongestPaths", "Tally", "Top", "Unbeaten", "Undecided", "Union", "Weakest",
-    "Winner", "METHODS", "own_poll",
+    "ScoreHybrid", "SecondRound", "Sincere", "Smith", "StrongestPaths", "Tally", "Top", "Unbeaten", "Undecided",
+    "Union", "Weakest", "Winner", "METHODS", "own_poll",
     "FIRST", "PAIRWISE", "PROFILE", "Graded", "Scored", "ScoredPairwise", "Share", "Striped", "Voters",
 ]

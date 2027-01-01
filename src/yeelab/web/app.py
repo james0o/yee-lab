@@ -422,6 +422,12 @@ METHOD_INFO = {
             "voters who give more - the share who give less) / the share who give just it. So both "
             "shares count, where Majority judgment goes by the largest one alone. With two categories it "
             "is approval voting. The score categories and power use the same sliders as Score."},
+    "gmj_second_round": {"label": "GMJ + second round", "description": "The two best by Graduated majority "
+                         "judgment go to a second round of voting, where the voters come again and the one "
+                         "more of them rank higher wins. Between two candidates no one gains by voting "
+                         "strategically, so all vote sincerely there, also those who bury, compromise or "
+                         "bullet vote in the first round. The score categories and power use the same "
+                         "sliders as Score."},
     "trimmed": {"label": "Trimmed mean", "description": "Trimmed mean: a voter scores every "
                 "candidate on the Score ballot. Of the voters of a candidate, in the order of the "
                 "score they give it, the trim slider's percent are taken off each end, and the "

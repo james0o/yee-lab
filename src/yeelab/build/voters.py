@@ -190,7 +190,8 @@ class Voters:
     mass: np.ndarray | float = 1.0
     index: np.ndarray | None = None
     # where some vote strategically, all the voters before any did, and the points of theirs
-    # these are at, an array of indices for each axis: what a sincere poll reads (polls.py)
+    # these are at, an array of indices for each axis: what a sincere poll (polls.py) and a
+    # second round (blocks.SecondRound) read
     sincere: "Voters | None" = None
     points: tuple[np.ndarray, ...] | None = None
 
@@ -210,6 +211,19 @@ class Voters:
                        **{name: pick(getattr(self, name)) for name in ("first", "pairwise", "probs", "unscored",
                                                                        "scored_pairwise", "graded", "bullet", "cells",
                                                                        "mass")})
+
+    def before(self, needs) -> "Voters":
+        """The voters at these points before any of them voted strategically (`sincere`), for a
+        block that reads the shares `needs`; the voters themselves where none does."""
+        if self.sincere is None:
+            return self
+        # without the shares it does not read, which would only be copied
+        read = {name: None for name, share in (("first", FIRST), ("pairwise", PAIRWISE), ("probs", PROFILE),
+                                               ("bullet", PROFILE)) if share not in needs}
+        for name in ("unscored", "scored_pairwise", "graded"):
+            shares = getattr(self.sincere, name)
+            read[name] = shares and {key: value for key, value in shares.items() if key in needs}
+        return replace(self.sincere, strips=None, **read).at(self.points)
 
     def compared(self, key: ScoredPairwise) -> np.ndarray:
         """The pairwise preferences of `key`, moved by burying and compromising voters

@@ -15,13 +15,13 @@ strategies of a method have the same frontrunners:
     Bullet(Burial(Compromise(borda, share=0.4, poll=poll), share=0.2, poll=poll), share=0.3)
 """
 
-from dataclasses import dataclass, fields, is_dataclass, replace
+from dataclasses import dataclass, fields, is_dataclass
 
-from yeelab.build.blocks import (Drawn, Eliminate, Highest, Result, Score, Tally, Unbeaten, Weakest, Winner,
-                                 _expect)
+from yeelab.build.blocks import (Drawn, Eliminate, Highest, Result, Score, SecondRound, Tally, Unbeaten, Weakest,
+                                 Winner, _expect)
 from yeelab.build.methods import score_ballot
 from yeelab.build.strategic import Bullet, Burial, Compromise
-from yeelab.build.voters import PROFILE, Share, Voters
+from yeelab.build.voters import Share, Voters
 
 
 @dataclass(frozen=True)
@@ -43,18 +43,11 @@ class Sincere(Winner):
     def needs(self) -> frozenset[Share]:
         return self.poll.needs
 
-    def _before(self, voters: Voters) -> Voters:
-        if voters.sincere is None:
-            return voters
-        # without what the poll does not read, which would only be copied
-        profile = {} if PROFILE in self.needs else {"probs": None, "bullet": None}
-        return replace(voters.sincere, strips=None, **profile).at(voters.points)
-
     def select(self, voters: Voters) -> Result:
-        return self.poll.select(self._before(voters))
+        return self.poll.select(voters.before(self.needs))
 
     def evaluate(self, voters: Voters) -> Result:
-        return self.poll.evaluate(self._before(voters))
+        return self.poll.evaluate(voters.before(self.needs))
 
     def __repr__(self):
         return f"Sincere({self.poll!r})"
@@ -66,7 +59,8 @@ def own_poll(method: Winner) -> Sincere:
         the highest totals, Highest(totals)      the two highest
         an elimination, Eliminate(tally, how)    the last two left
         a runoff between two finalists,          the finalists
-        Unbeaten(diffs, among=two of them)
+        Unbeaten(diffs, among=two of them),
+        SecondRound(two of them)
         the candidate no one beats,              the two with the smallest worst defeat
         Unbeaten(diffs)
         a strategy around a method               that method's
@@ -89,6 +83,8 @@ def own_poll(method: Winner) -> Sincere:
             return Sincere(Highest(Weakest(method.diffs), n=2))
         if _leaves_two(method.among):
             return Sincere(method.among)
+    if isinstance(method, SecondRound) and _leaves_two(method.among):
+        return Sincere(method.among)
     return Sincere(Highest(Tally(next(_scores(method), score_ballot)), n=2))
 
 

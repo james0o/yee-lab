@@ -24,7 +24,7 @@ every block counted the same and a repeated part was paid for in full."""
 
 from dataclasses import dataclass, fields
 
-from yeelab.build import Conditional, Highest, Tally, Unbeaten, Weakest
+from yeelab.build import Conditional, Highest, SecondRound, Tally, Unbeaten, Weakest
 from yeelab.build.blocks import Block, D21, Eliminate, Union
 
 from yeesearch.definitions import OPERATIONS
@@ -61,6 +61,8 @@ def inside(block) -> dict[str, int]:
             names = ("closest",)
         case Unbeaten():
             names = WORST if block.against is None else (*WORST, "king")
+        case SecondRound():  # as the runoff of the same finalists, Unbeaten(Margins(Pairwise()), among=...)
+            names = ("margins", *WORST)
         case _:
             names = DEFINED.get(type(block).__name__)
             if names is None:

@@ -29,6 +29,7 @@ Every block has one type of output:
                      Unbeaten(diffs, among=...),
                      Unbeaten(diffs, against=winner, order=totals),
                      Smith(diffs, majority=...),
+                     SecondRound(two finalists),
                      Conditional(condition, when_true, when_false), Undecided(), first | second
     Measure          Top(totals), Lead(totals),         a number from 0 to 1 at every point
                      Dominance(diffs)
@@ -110,6 +111,10 @@ the smallest set of candidates who each beat every candidate outside it; Smith//
 
 With majority=0.55 a candidate beats another only with 55% of the voters, and the set
 grows to the candidates who are not beaten so.
+
+SecondRound(finalists) is a second round of voting, not a count of the first one's ballots:
+the voters come again and rank the two finalists, sincerely whatever they did in the first
+round, as between two no one gains by voting otherwise.
 
 Conditional(condition, when_true, when_false) chooses by a Condition: two winners
 compared, winner == winner, or a Measure against a threshold t from 0 to 1. Top(totals)
@@ -1982,6 +1987,51 @@ class Unbeaten(Winner):
         if self.among is not None:
             args.append(f"among={self.among!r}")
         return f"Unbeaten({', '.join(args)})"
+
+
+def _most(finalists: Winner) -> float:
+    """How many candidates a Winner chooses at most, inf where it does not say."""
+    if isinstance(finalists, Union):
+        return _most(finalists.first) + _most(finalists.second)
+    if isinstance(finalists, Conditional):
+        return max(_most(finalists.when_true), _most(finalists.when_false))
+    return np.inf if finalists.seats is None else finalists.seats
+
+
+@dataclass(frozen=True, eq=False)
+class SecondRound(Winner):
+    """A second round of voting between the candidates `among` chooses, two at most, e.g.
+
+        SecondRound(Highest(Tally(Plurality()), n=2))    the two-round system
+        SecondRound(koth | irv)                          between the winners of two methods
+
+    Unbeaten(Margins(Pairwise()), among=finalists) counts the same ballots again, so where
+    some of the voters vote strategically (strategic.py) it reads the rankings they cast for
+    the first round. Here all voters come again and vote sincerely (Voters.before): with two
+    candidates a vote for the one they like less can only elect it. With three it could pay
+    again, so more finalists are an error. The one more voters rank higher wins, a tie is a
+    draw (no one), and a finalist alone wins. The margin is the smaller of the finalists' and
+    the duel's. Without strategic voters the two are the same method."""
+
+    among: Winner
+
+    def __post_init__(self):
+        _expect(self, self.among, Winner, "a Winner")
+        if _most(self.among) > 2:
+            raise ValueError(f"SecondRound takes two finalists at most, as voters are sincere only "
+                             f"between two: {self.among!r} can choose more")
+
+    @property
+    def needs(self) -> frozenset[Share]:
+        return frozenset({PAIRWISE}) | self.among.needs
+
+    def evaluate(self, voters: Voters) -> Result:
+        running, margin = self.among.select(voters)
+        winner, gap = _unbeaten(Margins(Pairwise()).evaluate(voters.before({PAIRWISE})), False, running)
+        return winner, np.minimum(margin, gap)
+
+    def __repr__(self):
+        return f"SecondRound({self.among!r})"
 
 
 @dataclass(frozen=True, eq=False)

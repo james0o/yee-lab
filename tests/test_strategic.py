@@ -49,7 +49,9 @@ from yeelab.build import (
     ScoreComparisons,  # for eval(repr(...))
     Scored,
     ScoredPairwise,
+    SecondRound,
     Sincere,  # for eval(repr(...))
+    Smith,
     Striped,
     StrongestPaths,  # for eval(repr(...))
     Tally,
@@ -471,13 +473,13 @@ def test_where_all_voters_bullet_vote_the_most_first_choices_win(profile):
     so the candidate with the most first choices beats every other head to head, has
     the most points and the highest mean score, and outlasts every elimination. Not the
     trimmed mean: of a candidate fewer than its trim give the top score, so all of them
-    are 0 where no one has that many first choices."""
+    are 0 where no one has that many first choices. Nor a second round, voted sincerely."""
     voters = _every_share(*profile)
     fptp, lead = METHODS["fptp"].evaluate(voters)
     clear = lead > TOLERANCE
     assert clear.mean() > 0.9  # not vacuous
     for name, method in TESTED_METHODS.items():
-        if name == "trimmed":
+        if name in ("trimmed", "gmj_second_round"):
             continue
         np.testing.assert_array_equal(Bullet(method, 1).evaluate(voters)[0][clear], fptp[clear], err_msg=name)
 
@@ -511,8 +513,8 @@ def test_burial_and_compromise_are_the_method_on_moved_rankings(profile, strateg
     every ranking as it is and moved, from which voters_of derives the first-choice and
     pairwise shares; the part of the top score not given to a and b raised by what
     burying voters gave them, or lowered by what compromising ones add; and the score
-    comparisons moved by them (_Grid). The margin is the smaller of that one and the
-    poll's."""
+    comparisons moved by them (_Grid). A second round reads the voters before that. The
+    margin is the smaller of that one and the poll's."""
     rankings, probs = profile
     voters, n = _strategy_shares(rankings, probs), rankings.shape[1]
     share, moved_profile = (BURIAL, _buried_profile) if strategy is Burial else (COMPROMISE, _compromised_profile)
@@ -542,7 +544,8 @@ def test_burial_and_compromise_are_the_method_on_moved_rankings(profile, strateg
                 graded[:, c] -= change
                 graded[:, c, target] += change.sum(axis=-1)
             moved = replace(voters_of(*moved_profile(rankings, probs[at], share, a, b)), unscored={key: unscored},
-                            scored_pairwise={comparisons: compared}, graded={Graded(SCORE_BALLOT.scored): graded})
+                            scored_pairwise={comparisons: compared}, graded={Graded(SCORE_BALLOT.scored): graded},
+                            sincere=voters, points=np.nonzero(at))
             expected[at], expected_margin[at] = method.evaluate(moved)
         expected_margin = np.minimum(expected_margin, gap)
         clear = expected_margin > TOLERANCE
@@ -608,6 +611,29 @@ def test_burial_keeps_fptp_and_the_two_round_system(profile):
         np.testing.assert_array_equal(buried_margin, expected)
 
 
+def test_a_second_round_is_voted_sincerely(profile):
+    """SecondRound: the finalists of the ballots as cast, strategic ones too, and their duel
+    by the rankings before any strategy, where the runoff counts the ballots cast. Without
+    strategic voters the two are the same, and more than two finalists are an error."""
+    voters = voters_of(*profile)
+    two = Highest(Tally(BordaCount()), n=2)
+    method, runoff = SecondRound(two), Unbeaten(Margins(Pairwise()), among=two)
+    for found, expected in zip(method.evaluate(voters), runoff.evaluate(voters)):
+        np.testing.assert_array_equal(found, expected)
+    votes = lambda block: Bullet(Burial(Compromise(block, COMPROMISE), 1), BULLET)
+    chosen, margin = votes(two).select(voters)
+    d = voters.pairwise * chosen[..., :, None] * chosen[..., None, :]
+    winner, gap = votes(method).evaluate(voters)
+    np.testing.assert_array_equal(winner, d.max(axis=-1).argmax(axis=-1))
+    np.testing.assert_allclose(gap, np.minimum(margin, np.abs(d - np.swapaxes(d, -1, -2)).max(axis=(-1, -2))), atol=1e-12)
+    assert (winner != votes(runoff).evaluate(voters)[0]).any()  # not vacuous
+    fptp, irv, borda = (METHODS[name] for name in ("fptp", "irv", "borda"))
+    assert SecondRound(fptp | irv).evaluate(voters)[0].shape == voters.shape
+    for finalists in (Highest(Tally(BordaCount()), n=3), fptp | irv | borda, Smith(Margins(Pairwise()))):
+        with pytest.raises(ValueError, match="two finalists at most"):
+            SecondRound(finalists)
+
+
 def test_compromise_keeps_the_two_round_system_which_fptp_and_irv_become(profile):
     """The frontrunners gain first choices and the others lose them, so they are still the
     two finalists, and their head-to-head stays. Where all voters compromise every first
@@ -667,7 +693,8 @@ def test_strategic_voters_need_their_shares():
 def _buried_by(voters, share, a, b, camp):
     """The voters of points in a row with `share` of those who rank `camp` above the other
     one of a and b burying that one, with every share put together here: from the profile
-    of one camp's buried rankings and the stand-ins for the ballots (_Grid)."""
+    of one camp's buried rankings and the stand-ins for the ballots (_Grid), and who they
+    were before."""
     rival = a + b - camp
     unscored, compared, graded = {}, {}, {}
     row, column = voters.cells[:, 0], voters.cells[:, 1]
@@ -683,7 +710,8 @@ def _buried_by(voters, share, a, b, camp):
         graded[key][:, rival] -= change
         graded[key][:, rival, 0] += change.sum(axis=-1)
     return replace(voters_of(*_buried_profile(voters.rankings, voters.probs, share, a, b, camp)),
-                   unscored=unscored, scored_pairwise=compared, graded=graded)
+                   unscored=unscored, scored_pairwise=compared, graded=graded,
+                   sincere=voters, points=(np.arange(len(voters.probs)),))
 
 
 def test_the_shares_where_one_camp_buries(profile):

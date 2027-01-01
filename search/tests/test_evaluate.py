@@ -106,7 +106,7 @@ def test_a_batch_elects_what_the_burials_do():
     batch = Batch(prepared)
     assert sorted(len(group.members) for group in batch.groups) == [1, 2]
     moved = dict.fromkeys(SCENARIOS, 0)
-    for name in ("fptp", "irv", "dac", "koth", "star", "mj", "nanson", "search_6", "search_8"):
+    for name in ("fptp", "irv", "dac", "koth", "star", "mj", "nanson", "search_6", "search_8", "gmj_second_round"):
         for p, found in zip(prepared, batch.winners(METHODS[name], memo=Memo())):
             alone = p.winners(METHODS[name])
             for scenario in SCENARIOS:

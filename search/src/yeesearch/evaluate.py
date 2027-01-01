@@ -480,7 +480,11 @@ class Batch:
                 members.append((index, slice(start, start + math.prod(shape)), shape))
                 start += math.prod(shape)
             rows = [self.prepared[index].rows(share) for index in indices for share, _ in shares]
-            self.groups.append(_Group(joined([row[state] for state in range(len(STATES)) for row in rows]), members))
+            voters = joined([row[state] for state in range(len(STATES)) for row in rows])
+            sincere = math.prod(voters.shape) // len(STATES)  # the points of the first state, in the order of each
+            voters = replace(voters, sincere=voters.at(slice(sincere)),
+                             points=(np.tile(np.arange(sincere), len(STATES)),))
+            self.groups.append(_Group(voters, members))
         for p in self.prepared:  # the groups hold them now
             for share, _ in shares:
                 p._rows.pop(share, None)

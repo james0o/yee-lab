@@ -18,6 +18,7 @@ from yeelab.build.blocks import (
     Plurality,
     Score,
     ScoreComparisons,
+    SecondRound,
     StrongestPaths,
     Tally,
     Top,
@@ -57,6 +58,8 @@ mj = Highest(Tally(score_ballot, statistic="median"))
 # graduated majority judgment: the same medians, and a tie of them by the median score plus half
 # of (the share of the voters above it - the share below) / the share at it
 gmj = Highest(Tally(score_ballot, statistic="graduated"))
+# the two best by it in a second round of voting, where the voters come again and no one buries
+gmj_second_round = SecondRound(Highest(Tally(score_ballot, statistic="graduated"), n=2))
 # the trimmed mean of the same ballot: the mean score of the voters left when TRIM % of
 # them are taken off each end, between score (0) and majority judgment (50)
 TRIM = 25  # the web UI's default
@@ -335,8 +338,8 @@ GROUPS: dict[str, tuple[str, ...]] = {
     "Borda": ("borda", "baldwin", "nanson"),
     "Condorcet": ("condorcet", "schulze", "minimax", "black", "koth", "resistant"),
     "Score": ("score", "star", "minimax_score", "system321", "d21", "d20"),
-    "Median and trimmed scores": ("mj", "gmj", "quantile_40", "quantile_60", "trimmed", "trimmed_low", "coarse_3",
-                                  "coarse_2"),
+    "Median and trimmed scores": ("mj", "gmj", "gmj_second_round", "quantile_40", "quantile_60", "trimmed", "trimmed_low",
+                                  "coarse_3", "coarse_2"),
     "Sketches (built by hand)": SKETCHES,
     "Found by search": FOUND,
 }
