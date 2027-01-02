@@ -12,6 +12,7 @@ cd search
 uv run yee-search gp --out runs/first --hours 10      # overnight; the same --out continues a run
 uv run yee-search report runs/first                   # the best methods and the known ones on the test set
 uv run yee-search score 'Unbeaten(StrongestPaths(Margins(Pairwise())))'
+uv run yee-search distinct star gmj                   # S, SJ, B and BJ: does a method tempt voters to tell everybody apart?
 uv run yee-search table runs/first                        # every method it scored, written short, in runs/first/methods.py
 uv run yee-search find runs/first nanson among=top2       # those of them that hold both, best first, highlighted
 uv run yee-search grids                               # does the coarse training grid order methods as a fine one?
@@ -23,8 +24,8 @@ uv run yee-search --power-width 0 conditional --out runs/one   # the same with o
 ```
 
 What is scored, on which configurations and how the searches work: `docs/search.pdf`
-(`typst compile docs/search.typ`, its data from `uv run python docs/data.py <maps>` and
-`docs/burial.py`).
+(`typst compile docs/search.typ`, its data from `uv run python docs/data.py <maps>`,
+`docs/burial.py` and `docs/distinct.py`).
 
 A run directory holds `evals.jsonl` (every method scored on the training set),
 `validation.jsonl`, `generations.jsonl`, `hall.json` and the report.

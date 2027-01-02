@@ -2,7 +2,7 @@
 
 A score ballot has `levels` scores, 0 to levels - 1. A voter at v gives the closest
 candidate the top score and the farthest 0. Which score the others get depends on the
-distances r_i = |v - c_i|, in one of eight ways (`rule`):
+distances r_i = |v - c_i|, in one of nine ways (`rule`):
 
     RANGE   the score by where r_i is between the closest and the farthest, its part
             of the way to the power `power`, rounded to a whole score:
@@ -99,6 +99,18 @@ distances r_i = |v - c_i|, in one of eight ways (`rule`):
             groups 0-2 and 3-5, the approval of the scores 3 to 5, which is RANGE's
             approval ballot. With 4 levels the groups map to scores 0, 0, 1, 2, 2, 3.
             The voter marks one ballot of six scores, and only the count is coarser.
+    DISTINCT
+            RANGE for a voter who tells everybody apart: different whole scores, always
+            higher for a closer candidate (ties: the lowest index the closer), the top
+            score for the closest and 0 for the farthest, with the least sum of squares
+            of their differences from the RANGE scores before rounding,
+
+                sum_i (score_i - ((r_max - r_i) / (r_max - r_min))^power * (levels - 1))^2
+
+            A RANGE ballot without equal scores is this one too. It needs as many levels
+            as candidates, and takes at most DISTINCT_CANDIDATES: in a ballot table its code
+            holds RANGE's ballot of the same voter too, above its own (_ballot), as neither
+            follows from the other. Only what compares the two needs it (yee-search distinct)
 
 Nothing changes when all distances are scaled. With two levels every rule is an approval
 ballot: the voter approves the candidates with the top score, from the closest alone to
@@ -136,7 +148,8 @@ candidate crosses m, 2 r_i = r_min + r_max, and where a RANGE score of its lower
 half a score. A CLUSTER score changes where two choices of scores cost the same. A D21
 vote changes where a RANGE score of three or two levels does, and where two candidates
 with the same score are as far, if max_positive or max_negative cuts between them;
-a D21_ORDINAL vote only on a bisector, like a ranking. Unlike the bisectors the others
+a D21_ORDINAL vote only on a bisector, like a ranking. A DISTINCT score changes on a
+bisector and where two choices of scores are as near to those before rounding. Unlike the bisectors the others
 are curves, so the mean score is not a sum over polygons. `ballot_table` gives, for a
 grid of rectangles, the distinct ballots in each rectangle and the part of its voters
 with each, and `tabulate` every mean over them:
@@ -150,6 +163,7 @@ each rectangle.
 """
 
 import math
+from itertools import combinations
 from typing import Literal, NamedTuple
 
 import numpy as np
@@ -166,12 +180,14 @@ CLUSTER = "cluster"
 D21 = "d21"
 D21_ORDINAL = "d21_ordinal"
 COARSE = "coarse"
-Rule = Literal["range", "dhondt", "avg", "hybrid", "cluster", "d21", "d21_ordinal", "coarse"]
-RULES: tuple[Rule, ...] = (RANGE, DHONDT, AVG, HYBRID, CLUSTER, D21, D21_ORDINAL, COARSE)
+DISTINCT = "distinct"
+Rule = Literal["range", "dhondt", "avg", "hybrid", "cluster", "d21", "d21_ordinal", "coarse", "distinct"]
+RULES: tuple[Rule, ...] = (RANGE, DHONDT, AVG, HYBRID, CLUSTER, D21, D21_ORDINAL, COARSE, DISTINCT)
 FINE = 6  # of COARSE: the levels of the RANGE ballot it counts in groups
 BITS = 4  # of each candidate in the code of a ballot: its points below the top score
 MASK = (1 << BITS) - 1
 MAX_CANDIDATES = 63 // BITS  # a ballot is a code in an int64
+DISTINCT_CANDIDATES = MAX_CANDIDATES // 2  # two ballots are
 MAX_LEVELS = MASK + 1  # the points below the top score fit the bits of a candidate
 DELTA = 0.8  # of DHONDT and HYBRID: each step to the largest g_k / (d_k + DELTA)
 MU, KAPPA = 0.1, 2.0  # of CLUSTER: the cost of a split, and how much farther a cluster's neighbours are
@@ -217,12 +233,19 @@ def _check(rule, delta, mu=MU, kappa=KAPPA, power=POWER, votes=VOTES, levels=Non
                          f"got {levels}")
 
 
+def _check_distinct(candidates: int, levels: int):
+    """ValueError unless a DISTINCT ballot of so many levels can rank so many candidates."""
+    if candidates > min(levels, DISTINCT_CANDIDATES):
+        raise ValueError(f"a DISTINCT ballot of {levels} levels takes at most {min(levels, DISTINCT_CANDIDATES)} "
+                         f"candidates, got {candidates}")
+
+
 def scored(points, candidates, levels: int, rule: Rule = RANGE, delta: float = DELTA, *, mu: float = MU,
            kappa: float = KAPPA, power: float = POWER, votes: tuple[int, int, int] = VOTES) -> np.ndarray:
     """The score a voter at each of the points (..., 2) gives each candidate, int
     (..., C) from 0 to levels - 1: the ballot from its definition, one voter at a time.
     delta is the divisor of DHONDT and HYBRID, mu and kappa the cost of a split and the
-    cohesion of CLUSTER, power that of RANGE and D21, votes the numbers of votes of D21
+    cohesion of CLUSTER, power that of RANGE, DISTINCT and D21, votes the numbers of votes of D21
     and D21_ORDINAL; the other rules do not use them."""
     return from_distances(distances(points, candidates), levels, rule, delta, mu=mu, kappa=kappa, power=power,
                           votes=votes)
@@ -254,7 +277,22 @@ def from_distances(r, levels: int, rule: Rule = RANGE, delta: float = DELTA, *, 
     part = np.divide(far - r, span, out=np.ones_like(r), where=span > 0)
     if rule == COARSE:
         return np.rint(part ** power * (FINE - 1)).astype(np.int64) * levels // FINE
+    if rule == DISTINCT:
+        return _distinct(r, part ** power * (levels - 1), levels)
     return np.rint(part ** power * (levels - 1)).astype(np.int64)
+
+
+def _distinct(r, exact, levels):
+    """The DISTINCT ballot, int (..., C), for the distances r (..., C) and the scores before
+    rounding `exact` (..., C)."""
+    n = r.shape[-1]
+    _check_distinct(n, levels)
+    order = np.argsort(r, axis=-1, kind="stable")  # closest first; ties: the lowest index
+    choices = np.array([(levels - 1, *between, 0) for between in combinations(range(levels - 2, 0, -1), n - 2)])
+    error = ((np.take_along_axis(exact, order, axis=-1)[..., None, :] - choices) ** 2).sum(axis=-1)
+    out = np.empty(r.shape, dtype=np.int64)
+    np.put_along_axis(out, order, choices[error.argmin(axis=-1)], axis=-1)
+    return out
 
 
 def _avg_part(r):
@@ -435,8 +473,9 @@ def _ballot(x, y, candidates, top, rule, delta, mu, kappa, power, votes, r, orde
     """scored() of the voter at (x, y) as a code: BITS bits per candidate, holding the
     points it is below the top score `top`. `rule` is the index of the rule in RULES,
     delta the divisor of DHONDT and HYBRID, mu and kappa those of CLUSTER, power that of
-    RANGE and D21, votes the numbers of votes of D21 and D21_ORDINAL; r, order and
-    steps (C,), work and back (those of _cluster) are scratch."""
+    RANGE, DISTINCT and D21, votes the numbers of votes of D21 and D21_ORDINAL; r, order
+    and steps (C,), work and back (those of _cluster) are scratch. The code of DISTINCT
+    holds RANGE's of the same voter too, BITS * C bits higher."""
     n = candidates.shape[0]
     code = 0
     if rule == 5 or rule == 6:  # D21 as _d21_below, D21_ORDINAL by the order alone
@@ -467,6 +506,33 @@ def _ballot(x, y, candidates, top, rule, delta, mu, kappa, power, votes, r, orde
                 up, down = approved, (min(none2, minus) if approved >= after else 0)
         for k in range(n):
             code |= (0 if k < up else top if k >= n - down else 1) << (BITS * order[k])
+        return code
+    if rule == 8:  # DISTINCT
+        by_distance(x, y, candidates, r, order)
+        near, far = r[order[0]], r[order[n - 1]]
+        exact = work[0]  # RANGE's scores before rounding, closest first
+        for k in range(n):
+            part = (far - r[order[k]]) / (far - near) if far > near else 1.0
+            if power != 1.0:
+                part = part ** power
+            exact[k] = part * top
+            code |= (top - np.int64(np.rint(exact[k]))) << (BITS * (n + order[k]))
+        least, chosen = np.inf, 0
+        for choice in range(1 << (top - 1)):  # the scores of those between, bit b: one of them gets b + 1
+            k, error = 1, 0.0
+            for b in range(top - 2, -1, -1):
+                if choice >> b & 1:
+                    if k < n - 1:
+                        error += (b + 1 - exact[k]) ** 2
+                    k += 1
+            if k == n - 1 and error < least:
+                least, chosen = error, choice
+        code |= top << (BITS * order[n - 1])
+        k = 1
+        for b in range(top - 2, -1, -1):
+            if chosen >> b & 1:
+                code |= (top - b - 1) << (BITS * order[k])
+                k += 1
         return code
     if rule == 4:  # CLUSTER
         by_distance(x, y, candidates, r, order)
@@ -572,7 +638,7 @@ class BallotTable(NamedTuple):
     voters, start[k] to start[k + 1] of these arrays.
 
         codes    the ballot as _ballot gives it: BITS bits per candidate, its points below
-                 the top score
+                 the top score (of DISTINCT, above those, RANGE's of the same voters)
         orders   the candidates in order of distance: BITS bits per position, the closest
                  lowest (_order_code); only in a table by_order, else 0
         weights  the part of the rectangle's voters with that ballot, adding up to 1
@@ -704,6 +770,8 @@ def ballot_table(xs, ys, candidates, levels: int, sub: int, rule: Rule = RANGE,
     if not 2 <= levels <= MAX_LEVELS:
         raise ValueError(f"score ballots need 2 to {MAX_LEVELS} levels, got {levels}")
     _check(rule, delta, mu, kappa, power, votes, levels)
+    if rule == DISTINCT:
+        _check_distinct(len(candidates), levels)
     if not 0 <= power_width < math.inf:
         raise ValueError(f"power_width must be a number of at least 0, got {power_width!r}")
     votes = tuple(int(v) for v in votes)

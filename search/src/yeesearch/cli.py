@@ -114,6 +114,31 @@ def score(method: str = typer.Argument(..., help="the expression of a method, as
 
 
 @app.command()
+def distinct(methods: list[str] = typer.Argument(..., help="names of yeelab.build.methods, or expressions"),
+             set_name: str | None = typer.Option(None, "--set", help="train, validation or test; none: the test set and "
+                                                                     "228 new configurations"),
+             size: int = typer.Option(24),
+             workers: int = typer.Option(4)):
+    """S, SJ, B and BJ: whether voters help themselves where they alone give every candidate
+    a different score (yeesearch.distinct). About 10 minutes, for five methods or for one."""
+    from rich.table import Table
+
+    from yeelab.build.methods import METHODS
+    from yeesearch.distinct import configurations, measured, summary
+    from yeesearch.pool import parse
+
+    found = measured([METHODS[method] if method in METHODS else parse(method) for method in methods],
+                     configurations(set_name), size, workers)
+    table = Table(title=f"{len(found)} configurations, grid {size}")
+    for column in ("", "S", "SJ", "B", "BJ"):
+        table.add_column(column, justify="right" if column else "left", overflow="fold")
+    for k, method in enumerate(methods):
+        result = summary(found[:, k])
+        table.add_row(method, *(f"{result[key]:.2f}" for key in ("S", "SJ", "B", "BJ")))
+    console.print(table)
+
+
+@app.command()
 def conditional(out: Path = typer.Option(..., help="directory of the search; the maps in it are reused"),
                 max_size: int = typer.Option(8, help="blocks of the enumerated primitives"),
                 same_size: float | None = typer.Option(None, help="complexity of a condition X == Y at most; none: any"),

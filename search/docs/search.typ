@@ -11,6 +11,7 @@
 
 #let data = json("data.json")
 #let burial = json("burial.json")
+#let distinct = json("distinct.json")
 #let num(x, digits: 4) = {
   let s = str(calc.round(x, digits: digits))
   if not s.contains(".") { s += "." }
@@ -780,3 +781,33 @@ and loses the most by burial after `borda`.
   }),
   caption: [The methods where 40 % of the voters bury, on the test set, by the $J$ until 2027-01-01, without
     pushovers.]) <tab-share>
+
+== Telling everybody apart <sec-distinct>
+
+Does a group of voters help itself where it alone gives every candidate a different score? Beside $J$, not in it, four
+numbers say so of a method on `score_ballot`. A voter's _distinct_ ballot has different scores from 0 to 5, in the order of
+distance, with the least sum of squares of their differences from the scores before rounding, so it takes 6 candidates at most.
+At a point $x$ of the region around the candidates $F$ (@sec-error), $w_0$ wins where all vote as today and $w_c$ where the
+supporters of $c$, those closest to it, mark the distinct ballot instead. Of these only the ones with equal scores today count,
+$s_c$ of the voters, at the mean distance $d_c (e)$ from the candidate $e$:
+$ g = (sum_x a_x sum_c s_c (d_c (w_0) - d_c (w_c))) / (sum_x a_x sum_c s_c (op("mean")_e d_c (e) - min_e d_c (e))), \
+   S = 1000 op("trimmed mean", limits: #true)_k g_k, quad B = log_2 (sum_k h^+_k) / (sum_k h^-_k), $
+$h^+$ and $h^-$ how often, weighed by $a_x s_c$, $w_c$ is closer to them than $w_0$ and farther. $B$ is of all configurations, not
+trimmed, as in many no one is harmed. $S J$ and $B J$ are the same under the burial of $J$, the
+frontrunners and pushovers those of today's ballots.
+
+#figure(table(columns: (auto,) + (1.6cm,) * 4, align: (left,) + (right,) * 4,
+  [method], [$S$], [$S J$], [$B$], [$B J$],
+  ..for (name, s) in distinct.methods {
+    (raw(name), ..("S", "SJ", "B", "BJ").map(key => [#num(s.at(key), digits: 2)]))
+  }),
+  caption: [Voters who tell everybody apart, on #distinct.configurations configurations of at most 6 candidates:
+    #distinct.test of the test set and #(distinct.configurations - distinct.test) new ones, on a grid of 24.
+    `yee-search distinct` measures every method on `score_ballot`,
+    rankings and `d20` with one round of voting.]) <tab-distinct>
+
+#let odds(name) = num(calc.pow(2, distinct.methods.at(name).BJ), digits: 1)
+They say how much a method tempts voters to tell everybody apart, not how good it is: 0 is ideal. Under the burial of $J$, those
+who do it gain #calc.round(calc.pow(2, distinct.methods.minimax_score.BJ)) times as often as they lose with `minimax_score`,
+#odds("star") times with `star`, #odds("search_11") with `search_11` and #odds("gmj") with `gmj`; with `score` they lose
+#num(calc.pow(2, -distinct.methods.score.BJ), digits: 1) times as often as they gain.

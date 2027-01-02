@@ -56,18 +56,19 @@ from yeelab.margin import shares as shares_module
 from yeelab.margin.shares import (GRID_CELLS, GRID_SUB, Model, ScoreGrid, _grid_lines, _voter_grid, ballots,
                                   buried_shares, first_choice_shares, graded_shares, pairwise_shares, raised_shares,
                                   ranking_shares, score_comparison_shares, unscored_shares)
-from yeelab.score import (AVG, BITS, BallotTable, CLUSTER, COARSE, COMPARISONS, D21, D21_ORDINAL, DELTA, DHONDT, GIVEN,
-                          GRADES, HYBRID, KAPPA, MAX_CANDIDATES, MAX_LEVELS, MU, POWER, RAISED, RANGE, RULES, UNSCORED, VOTES,
-                          ballot_table, comparisons, distances, from_distances, given, graded, moved_comparisons,
-                          moved_grades, raised, scored, tabulate, unscored)
+from yeelab.score import (AVG, BITS, BallotTable, CLUSTER, COARSE, COMPARISONS, D21, D21_ORDINAL, DELTA, DHONDT, DISTINCT,
+                          GIVEN, GRADES, HYBRID, KAPPA, MASK, MAX_CANDIDATES, MAX_LEVELS, MU, POWER, RAISED, RANGE, RULES,
+                          UNSCORED, VOTES, ballot_table, comparisons, distances, from_distances, given, graded,
+                          moved_comparisons, moved_grades, raised, scored, tabulate, unscored)
 
 FIVE = np.array([[0.6, 0.35], [0.25, 0.4], [0.35, 0.3], [0.5, 0.5], [0.3, 0.7]])
 CANDIDATES = {2: np.random.default_rng(5).random((2, 2)), 3: np.random.default_rng(3).random((3, 2)),
               4: np.random.default_rng(6).random((4, 2)), 5: FIVE,
               6: np.random.default_rng(4).random((6, 2)), 7: np.random.default_rng(1).random((7, 2))}
 LEVELS = [2, 3, 6, 11, 16]
-# of any number of levels; D21's follow from its votes, and COARSE's are 2 or 3 (test_coarse.py)
-SCALES = [rule for rule in RULES if rule not in (D21, D21_ORDINAL, COARSE)]
+# of any number of levels; D21's follow from its votes, COARSE's are 2 or 3 (test_coarse.py), and DISTINCT's as
+# many as the candidates or more
+SCALES = [rule for rule in RULES if rule not in (D21, D21_ORDINAL, COARSE, DISTINCT)]
 DELTAS = [0.5, DELTA, 1.0]  # the range of the UI's slider and its default
 MODELS = [Model("beta", 0.2, "rms"), Model("beta", 0.05, "rms"), Model("beta", 0.35, "mean_abs"),
           Model("normal", 0.2), Model("normal", 0.05)]
@@ -234,6 +235,30 @@ def test_the_closest_gets_the_top_score_and_the_farthest_none(rule):
             # a closer candidate never gets a lower score
             by_distance = np.take_along_axis(ballot, r.argsort(axis=-1), axis=-1)
             assert (np.diff(by_distance, axis=-1) <= 0).all()
+
+
+def test_distinct_scores_are_the_nearest_to_those_before_rounding():
+    """Against every ballot of different scores in the order of distance; in a table with the
+    RANGE ballot of the same voter, which is the same one where it has no equal scores."""
+    rng = np.random.default_rng(4)
+    for n in range(2, 7):
+        points = rng.random((200, 2))
+        r = distances(points, CANDIDATES[n])
+        order, far = r.argsort(axis=-1), r.max(axis=-1, keepdims=True)
+        exact = np.take_along_axis(((far - r) / (far - r.min(axis=-1, keepdims=True))) ** 1.5 * 5, order, axis=-1)
+        every = np.array([ballot for ballot in product(range(5, -1, -1), repeat=n)
+                          if ballot[0] == 5 and ballot[-1] == 0 and (np.diff(ballot) < 0).all()])
+        apart, plain = (scored(points, CANDIDATES[n], 6, rule, power=1.5) for rule in (DISTINCT, RANGE))
+        nearest = every[((exact[:, None] - every) ** 2).sum(axis=-1).argmin(axis=-1)]
+        np.testing.assert_array_equal(np.take_along_axis(apart, order, axis=-1), nearest)
+        untied = (np.diff(np.sort(plain, axis=-1), axis=-1) > 0).all(axis=-1)
+        np.testing.assert_array_equal((apart == plain).all(axis=-1), untied)
+        for k, (x, y) in enumerate(points[:20]):  # each in a small rectangle of its own
+            table = ballot_table([x - 1e-9, x + 1e-9], [y - 1e-9, y + 1e-9], CANDIDATES[n], 6, 1, DISTINCT, power=1.5)
+            digits = 5 - (table.codes[0] >> BITS * np.arange(2 * n) & MASK)
+            np.testing.assert_array_equal(digits, [*apart[k], *plain[k]])
+    with pytest.raises(ValueError, match="at most 3 candidates"):
+        scored(points, CANDIDATES[4], 3, DISTINCT)
 
 
 @pytest.mark.parametrize("rule", SCALES)

@@ -158,8 +158,8 @@ def _sums(winners, lost, chance, core, out):
 class Scorer:
     """What every winner loses at every point of the grid of one configuration, to score many
     methods' winners fast: `lost` (G, G, C + 1), the last where no one wins, that of the farthest
-    candidate; `chance` (G, G) what a random winner does; both times what the point weighs; and
-    `core` (G, G), the points of the focus region, which always count (metrics.extended_agreement)."""
+    candidate; `chance` (G, G) what a random winner does; both times what the point weighs,
+    `weight` (G, G); and `core` (G, G), the points of the focus region, which always count (metrics.extended_agreement)."""
 
     def __init__(self, config: Config, size: int, pixel_median: str = PIXEL_MEDIAN):
         """`pixel_median` "geometric": each point of the voter grid drawn at the geometric
@@ -182,6 +182,8 @@ class Scorer:
         kept = np.ix_(keep, keep)
         self.lost = np.zeros((len(coords), len(coords), len(candidates) + 1))
         self.lost[kept] = np.concatenate([every, every.max(axis=-1, keepdims=True)], axis=-1) * weight[..., None]
+        self.weight = np.zeros(self.lost.shape[:2])
+        self.weight[kept] = weight
         self.chance, self.core = np.zeros(self.lost.shape[:2]), np.zeros(self.lost.shape[:2], dtype=bool)
         self.chance[kept], self.core[kept] = every.mean(axis=-1) * weight, away <= 0
 
